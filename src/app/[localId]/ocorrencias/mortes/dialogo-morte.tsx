@@ -11,7 +11,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { CampoValorReais } from "@/components/campo-valor-reais";
 import { useMoeda } from "@/components/moeda";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { atualizarMorte } from "@/lib/actions/mortes";
+import { Trash2 } from "lucide-react";
+import { atualizarMorte, desfazerMorteDoAnimal } from "@/lib/actions/mortes";
 import { CampoEnfermidade } from "./campo-enfermidade";
 import type { GrupoMorte, OpcaoCategoriaMorte, OpcaoEnfermidade } from "./page";
 
@@ -75,6 +76,28 @@ export function DialogoMorte({ localId, grupo, enfermidades, categorias, onFecha
       return e && (e.categoriaId !== a.categoria_id || Number(e.valorBaixa || 0) !== Number(valorOriginal || 0));
     })
     .map((a) => ({ animalId: a.animal_id, ...edicoes[a.animal_id] }));
+
+  const [apagando, setApagando] = useState<string | null>(null);
+
+  async function apagarAnimal(animalId: string, nome: string) {
+    if (!grupo) return;
+    const ultimo = grupo.animais.length === 1;
+    const pergunta = ultimo
+      ? `Apagar este registro de morte? ${nome} volta ao rebanho ativo.`
+      : `Tirar ${nome} deste registro de morte? Ele volta ao rebanho ativo.`;
+    if (!confirm(pergunta)) return;
+    setApagando(animalId);
+    try {
+      const r = await desfazerMorteDoAnimal(localId, grupo.ocorrencia_grupo_id, animalId);
+      if (r.error) return alert(r.error);
+      toast.success(ultimo ? "Registro de morte apagado." : `${nome} saiu do registro e voltou ao rebanho.`);
+      onFechar();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Não foi possível apagar.");
+    } finally {
+      setApagando(null);
+    }
+  }
 
   function alterar(animalId: string, mudanca: Partial<EdicaoAnimal>) {
     setEdicoes((atual) => ({ ...atual, [animalId]: { ...atual[animalId], ...mudanca } }));
@@ -147,7 +170,7 @@ export function DialogoMorte({ localId, grupo, enfermidades, categorias, onFecha
                   const e = edicoes[a.animal_id] ?? { categoriaId: a.categoria_id, valorBaixa: "" };
                   const opcoes = opcoesPara(a.especie, a.sexo);
                   return (
-                    <div key={a.animal_id} className="grid grid-cols-[minmax(0,1fr)_12rem_9rem] items-center gap-2 border-b px-2 py-1.5 last:border-b-0">
+                    <div key={a.animal_id} className="grid grid-cols-[minmax(0,1fr)_12rem_9rem_2rem] items-center gap-2 border-b px-2 py-1.5 last:border-b-0">
                       <span className="truncate text-sm">{identificacao(a)}</span>
                       <Select
                         value={e.categoriaId}
@@ -171,6 +194,17 @@ export function DialogoMorte({ localId, grupo, enfermidades, categorias, onFecha
                         className="h-7"
                         placeholder={a.valor_estoque != null ? formatarOuTraco(a.valor_estoque) : "Valor"}
                       />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 text-destructive"
+                        title="Apagar a morte deste animal"
+                        disabled={apagando !== null}
+                        onClick={() => apagarAnimal(a.animal_id, identificacao(a))}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
                     </div>
                   );
                 })}

@@ -105,6 +105,30 @@ export async function atualizarMorte(
   return {};
 }
 
+// Tira um animal de um registro de morte (o registro dele fica desfeito e o
+// animal volta ao rebanho ativo) — igual ao "Desfazer", mas para um só.
+export async function desfazerMorteDoAnimal(localId: string, grupoId: string, animalId: string): Promise<{ error?: string }> {
+  const supabase = await criarClienteServidor();
+  const { data: linha, error: erroBusca } = await supabase
+    .from("ocorrencias_morte")
+    .select("id")
+    .eq("local_id", localId)
+    .eq("ocorrencia_grupo_id", grupoId)
+    .eq("animal_id", animalId)
+    .eq("desfeita", false)
+    .maybeSingle();
+  if (erroBusca) return { error: "Não foi possível encontrar o registro: " + erroBusca.message };
+  if (!linha) return { error: "Este animal não está mais neste registro de morte." };
+
+  const { error: erroMorte } = await supabase.from("ocorrencias_morte").update({ desfeita: true }).eq("id", linha.id);
+  if (erroMorte) return { error: "Não foi possível apagar a morte: " + erroMorte.message };
+  const { error: erroAnimal } = await supabase.from("animais").update({ situacao: "ativo" }).eq("id", animalId);
+  if (erroAnimal) return { error: "A morte foi apagada, mas o animal não voltou ao rebanho: " + erroAnimal.message };
+
+  revalidatePath(caminho(localId));
+  return {};
+}
+
 // Erros esperados (regra de negócio da RPC) viram valor de retorno, nunca
 // throw — o Next.js redige qualquer erro lançado (throw) de uma Server
 // Function em produção, só mostra o texto real em dev.
