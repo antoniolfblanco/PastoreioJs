@@ -18,8 +18,9 @@ import { opcoesArea, recortarPorArea } from "@/lib/filtro-area";
 import { TabelaResumo, contar } from "@/components/tabela-resumo";
 import { desfazerUltimaMorte } from "@/lib/actions/mortes";
 import { gerarPdfMortes } from "@/lib/relatorios-pdf";
+import { useMoeda } from "@/components/moeda";
 import { DialogoMorte } from "./dialogo-morte";
-import type { Especie, GrupoMorte, OpcaoEnfermidade } from "./page";
+import type { Especie, GrupoMorte, OpcaoCategoriaMorte, OpcaoEnfermidade } from "./page";
 
 const rotulosEspecie: Record<Especie, string> = { bovino: "Bovino", ovino: "Ovino", equino: "Equino" };
 
@@ -27,15 +28,29 @@ function formatarData(data: string) {
   return new Date(data + "T00:00:00").toLocaleDateString("pt-BR");
 }
 
-type ColunaId = "data" | "descricao" | "quantidade" | "causa" | "tratada";
+type ColunaId = "data" | "descricao" | "quantidade" | "categoria" | "valor" | "causa" | "tratada";
 
 const colunas: { id: ColunaId; rotulo: string; alinhamento?: "right" }[] = [
   { id: "data", rotulo: "Data" },
   { id: "descricao", rotulo: "Descrição" },
   { id: "quantidade", rotulo: "Quantidade", alinhamento: "right" },
+  { id: "categoria", rotulo: "Categoria" },
+  { id: "valor", rotulo: "Valor", alinhamento: "right" },
   { id: "causa", rotulo: "Causa" },
   { id: "tratada", rotulo: "Tratada" },
 ];
+
+// Categoria do registro: a única, ou a contagem por categoria quando mistura.
+function categoriaDoGrupo(g: GrupoMorte) {
+  const categorias = contar(g.animais.map((a) => a.categoria_descricao));
+  return categorias.length === 1 ? categorias[0][0] : categorias.map(([c, n]) => `${n} ${c}`).join(", ");
+}
+
+// Soma dos valores dos animais do registro (null se nenhum tem valor).
+function valorDoGrupo(g: GrupoMorte) {
+  const comValor = g.animais.filter((a) => a.valor != null);
+  return comValor.length ? comValor.reduce((s, a) => s + a.valor!, 0) : null;
+}
 
 function valorOrdenacao(g: GrupoMorte, coluna: ColunaId): string | number {
   switch (coluna) {
@@ -45,6 +60,10 @@ function valorOrdenacao(g: GrupoMorte, coluna: ColunaId): string | number {
       return (g.descricao ?? "").toLowerCase();
     case "quantidade":
       return g.animais.length;
+    case "categoria":
+      return categoriaDoGrupo(g).toLowerCase();
+    case "valor":
+      return valorDoGrupo(g) ?? -Infinity;
     case "causa":
       return (g.enfermidade_descricao ?? "").toLowerCase();
     case "tratada":
@@ -57,10 +76,11 @@ type Props = {
   localNome: string;
   grupos: GrupoMorte[];
   enfermidades: OpcaoEnfermidade[];
+  categorias: OpcaoCategoriaMorte[];
   podeEditar: boolean;
 };
 
-export function TabelaMortes({ localId, localNome, grupos, enfermidades, podeEditar }: Props) {
+export function TabelaMortes({ localId, localNome, grupos, enfermidades, categorias, podeEditar }: Props) {
   const [especiesFiltro, setEspeciesFiltro] = useState<Set<string>>(new Set());
   const [areasFiltro, setAreasFiltro] = useState<Set<string>>(new Set());
   const areasDisponiveis = useMemo(() => opcoesArea(grupos), [grupos]);
@@ -102,7 +122,9 @@ export function TabelaMortes({ localId, localNome, grupos, enfermidades, podeEdi
     });
   }, [grupos, especiesFiltro, causasFiltro, tratadaFiltro, ordenacao, areasFiltro]);
 
+  const { formatarOuTraco } = useMoeda();
   const totalAnimais = useMemo(() => dados.reduce((soma, g) => soma + g.animais.length, 0), [dados]);
+  const totalValor = useMemo(() => dados.reduce((soma, g) => soma + (valorDoGrupo(g) ?? 0), 0), [dados]);
   const indiceQuantidade = colunas.findIndex((c) => c.id === "quantidade");
 
   const selecionado =
@@ -135,13 +157,12 @@ export function TabelaMortes({ localId, localNome, grupos, enfermidades, podeEdi
         localNome,
         filtros.length ? filtros.join(" - ") : "Todos os registros",
         dados.map((g) => {
-          const categorias = contar(g.animais.map((a) => a.categoria_descricao));
           const areas = Array.from(new Set(g.animais.map((a) => a.area_nome ?? "Sem área")));
           return {
             data: g.data,
             quantidade: g.animais.length,
-            categoria:
-              categorias.length === 1 ? categorias[0][0] : categorias.map(([c, n]) => `${n} ${c}`).join(", "),
+            categoria: categoriaDoGrupo(g),
+            valor: valorDoGrupo(g),
             causa: g.enfermidade_descricao ?? "Não informada",
             area: areas.length === 1 ? areas[0] : "Várias áreas",
             responsavel: g.responsavel,
@@ -268,6 +289,10 @@ export function TabelaMortes({ localId, localNome, grupos, enfermidades, podeEdi
                 <TableCell className="font-medium">{formatarData(g.data)}</TableCell>
                 <TableCell>{g.descricao ?? "—"}</TableCell>
                 <TableCell className="text-right tabular-nums">{g.animais.length}</TableCell>
+                <TableCell className="max-w-56 truncate" title={categoriaDoGrupo(g)}>
+                  {categoriaDoGrupo(g)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">{formatarOuTraco(valorDoGrupo(g))}</TableCell>
                 <TableCell>{g.enfermidade_descricao ?? "—"}</TableCell>
                 <TableCell>
                   {g.tratada === null ? "—" : <Badge variant={g.tratada ? "secondary" : "outline"}>{g.tratada ? "Sim" : "Não"}</Badge>}
@@ -294,7 +319,9 @@ export function TabelaMortes({ localId, localNome, grupos, enfermidades, podeEdi
                 Total de animais
               </TableCell>
               <TableCell className="text-right font-medium tabular-nums">{totalAnimais}</TableCell>
-              <TableCell colSpan={colunas.length - indiceQuantidade - 1} />
+              <TableCell />
+              <TableCell className="text-right font-medium tabular-nums">{formatarOuTraco(totalValor)}</TableCell>
+              <TableCell colSpan={colunas.length - indiceQuantidade - 3} />
               {podeEditar && <TableCell />}
             </TableRow>
           </TableFooter>
@@ -307,6 +334,7 @@ export function TabelaMortes({ localId, localNome, grupos, enfermidades, podeEdi
           localId={localId}
           grupo={selecionado}
           enfermidades={enfermidades}
+          categorias={categorias}
           onFechar={() => setSelecionadoId(null)}
         />
       )}

@@ -14,9 +14,18 @@ export type MorteAnimal = {
   nome: string | null;
   brinco: string | null;
   tatuagem: string | null;
+  categoria_id: string;
   categoria_descricao: string;
+  especie: Especie;
+  sexo: string;
   area_nome: string | null;
+  // Valor de baixa informado na morte (valor_atual) ou, sem ele, o de estoque.
+  valor: number | null;
+  valor_baixa: number | null;
+  valor_estoque: number | null;
 };
+
+export type OpcaoCategoriaMorte = { id: string; descricao: string; especie: Especie; sexo: string };
 
 export type GrupoMorte = {
   ocorrencia_grupo_id: string;
@@ -77,20 +86,31 @@ export default async function MortesPage({
   const podeEditar = podeGerenciarConteudo(local.perfil);
 
   const supabase = await criarClienteServidor();
-  const [animaisAtivosRaw, { data: mortesRaw, error: erroMortes }, { data: enfermidades, error: erroEnfermidades }] =
-    await Promise.all([
+  const [
+    animaisAtivosRaw,
+    { data: mortesRaw, error: erroMortes },
+    { data: enfermidades, error: erroEnfermidades },
+    { data: categorias },
+  ] = await Promise.all([
       buscarAnimaisAtivos(supabase, localId),
       supabase
         .from("ocorrencias_morte")
         .select(
           `ocorrencia_grupo_id, data, especie, enfermidade_id, tratada, responsavel, descricao, observacoes,
            criado_em, animal_id, enfermidades(descricao),
-           animais(nome, brinco, tatuagem, categorias!categoria_id(descricao), areas(nome))`,
+           animais(nome, brinco, tatuagem, especie, sexo, categoria_id, valor, valor_atual, categorias!categoria_id(descricao), areas(nome))`,
         )
         .eq("local_id", localId)
         .eq("desfeita", false)
         .order("criado_em", { ascending: false }),
       supabase.from("enfermidades").select("id, descricao").eq("local_id", localId).eq("ativo", true).order("descricao"),
+      supabase
+        .from("categorias")
+        .select("id, descricao, especie, sexo")
+        .eq("local_id", localId)
+        .eq("ativo", true)
+        .order("ordem")
+        .order("descricao"),
     ]);
 
   if (erroMortes || erroEnfermidades) {
@@ -113,6 +133,11 @@ export default async function MortesPage({
       nome: string | null;
       brinco: string | null;
       tatuagem: string | null;
+      especie: Especie;
+      sexo: string;
+      categoria_id: string;
+      valor: number | null;
+      valor_atual: number | null;
       categorias: { descricao: string } | { descricao: string }[] | null;
       areas: { nome: string } | { nome: string }[] | null;
     };
@@ -125,6 +150,12 @@ export default async function MortesPage({
       tatuagem: animalInfo?.tatuagem ?? null,
       categoria_descricao: primeiro(animalInfo?.categorias ?? null)?.descricao ?? "Sem categoria",
       area_nome: primeiro(animalInfo?.areas ?? null)?.nome ?? null,
+      valor: animalInfo?.valor_atual ?? animalInfo?.valor ?? null,
+      valor_baixa: animalInfo?.valor_atual ?? null,
+      valor_estoque: animalInfo?.valor ?? null,
+      categoria_id: animalInfo?.categoria_id ?? "",
+      especie: animalInfo?.especie ?? linha.especie,
+      sexo: animalInfo?.sexo ?? "desconhecido",
     };
     if (existente) {
       existente.animais.push(animalEntry);
@@ -153,6 +184,7 @@ export default async function MortesPage({
         localNome={local.nome}
         grupos={Array.from(grupos.values())}
         enfermidades={(enfermidades as OpcaoEnfermidade[]) ?? []}
+        categorias={(categorias as OpcaoCategoriaMorte[]) ?? []}
         podeEditar={podeEditar}
       />
       {podeEditar && (

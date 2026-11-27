@@ -70,6 +70,37 @@ export async function atualizarMorte(
 
   if (error) return { erro: "Não foi possível salvar: " + error.message };
 
+  // Categoria e valor de baixa de cada animal do registro (só os que mudaram).
+  const animais = JSON.parse((formData.get("animais") as string) || "[]") as {
+    animalId: string;
+    categoriaId: string;
+    valorBaixa: string;
+  }[];
+  if (animais.length > 0) {
+    const { data: doRegistro, error: erroRegistro } = await supabase
+      .from("ocorrencias_morte")
+      .select("animal_id")
+      .eq("ocorrencia_grupo_id", grupoId)
+      .eq("local_id", localId);
+    if (erroRegistro) return { erro: "Não foi possível conferir os animais: " + erroRegistro.message };
+    const permitidos = new Set((doRegistro ?? []).map((l) => l.animal_id as string));
+    // Um update por combinação igual de categoria + valor.
+    const lotes = new Map<string, string[]>();
+    for (const a of animais) {
+      if (!permitidos.has(a.animalId) || !a.categoriaId) continue;
+      const chave = `${a.categoriaId}|${a.valorBaixa}`;
+      lotes.set(chave, [...(lotes.get(chave) ?? []), a.animalId]);
+    }
+    for (const [chave, ids] of lotes) {
+      const [categoriaId, valorBaixa] = chave.split("|");
+      const { error: erroAnimais } = await supabase
+        .from("animais")
+        .update({ categoria_id: categoriaId, valor_atual: valorBaixa ? Number(valorBaixa) : null })
+        .in("id", ids);
+      if (erroAnimais) return { erro: "Não foi possível salvar os animais: " + erroAnimais.message };
+    }
+  }
+
   revalidatePath(caminho(localId));
   return {};
 }

@@ -405,6 +405,7 @@ export type MortePdf = {
   data: string;
   quantidade: number;
   categoria: string;
+  valor: number | null;
   causa: string;
   area: string;
   responsavel: string | null;
@@ -435,19 +436,21 @@ export async function gerarPdfMortes(
   pdf.secao("Mortes registradas");
   const total = mortes.reduce((s, m) => s + m.quantidade, 0);
   pdf.tabela({
-    cabecalho: ["Data", "Quantidade", "Categoria", "Causa", "Área", "Responsável", "Tratada", "Observações"],
+    cabecalho: ["Data", "Quantidade", "Categoria", "Valor", "Causa", "Área", "Responsável", "Tratada", "Observações"],
     linhas: mortes.map((m) => [
       dataBr(m.data),
       String(m.quantidade),
       m.categoria,
+      m.valor != null ? reais(m.valor) : "-",
       m.causa,
       m.area,
       m.responsavel ?? "-",
       m.tratada == null ? "-" : m.tratada ? "Sim" : "Não",
       m.observacoes ?? "-",
     ]),
-    rodape: [["Total", String(total), "", "", "", "", "", ""]],
-    larguras: [1.1, 0.9, 1.6, 1.8, 1.4, 1.3, 0.8, 2.5],
+    rodape: [["Total", String(total), "", reais(mortes.reduce((s, m) => s + (m.valor ?? 0), 0)), "", "", "", "", ""]],
+    larguras: [1, 0.8, 1.6, 1.1, 1.6, 1.3, 1.2, 0.7, 2.2],
+    direita: [1, 3],
   });
 
   pdf.salvar(`Mortes - ${localNome}.pdf`);
