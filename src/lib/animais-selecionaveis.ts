@@ -23,6 +23,7 @@ export async function buscarAnimaisSelecionaveis(supabase: Cliente, localId: str
       .eq("origem_registro", "proprio")
       .eq("situacao", "ativo")
       .order("criado_em", { ascending: false })
+      .order("id")
       .range(pagina * TAMANHO_PAGINA, pagina * TAMANHO_PAGINA + TAMANHO_PAGINA - 1);
     if (error) throw new Error(error.message);
     todos.push(...(data ?? []));

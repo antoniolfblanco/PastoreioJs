@@ -110,6 +110,7 @@ async function buscarNascidos(supabase: ClienteServidor, localId: string): Promi
       .eq("origem_registro", "proprio")
       .eq("origem_entrada", "nascimento")
       .order("criado_em", { ascending: false })
+      .order("id")
       .range(de, ate),
   );
 
@@ -149,6 +150,7 @@ async function buscarAtivos(supabase: ClienteServidor, localId: string): Promise
       .eq("local_id", localId)
       .eq("origem_registro", "proprio")
       .eq("situacao", "ativo")
+      .order("id")
       .range(de, ate),
   );
   return linhas.map((a) => ({
@@ -177,6 +179,7 @@ async function buscarAcasalamentos(supabase: ClienteServidor, localId: string): 
       .eq("confirmada", true)
       .eq("pariu", false)
       .order("data", { ascending: false })
+      .order("id")
       .range(de, ate),
   );
   const { data: lotes, error } = await supabase
@@ -235,6 +238,7 @@ async function buscarCandidatos(supabase: ClienteServidor, localId: string): Pro
         .eq("local_id", localId)
         .eq("origem_registro", "proprio")
         .eq("situacao", "ativo")
+        .order("id")
         .range(de, ate),
     ),
     paginar((de, ate) =>
@@ -243,6 +247,7 @@ async function buscarCandidatos(supabase: ClienteServidor, localId: string): Pro
         .select("id, nome, brinco, tatuagem, sexo, especie, racas(descricao)")
         .eq("local_id", localId)
         .eq("origem_registro", "externo")
+        .order("id")
         .range(de, ate),
     ),
   ]);

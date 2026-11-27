@@ -78,6 +78,7 @@ async function buscarAnimaisResumo(supabase: ClienteServidor, localId: string) {
       .eq("local_id", localId)
       .eq("origem_registro", "proprio")
       .eq("situacao", "ativo")
+      .order("id")
       .range(pagina * TAMANHO_PAGINA, pagina * TAMANHO_PAGINA + TAMANHO_PAGINA - 1);
 
     if (error) throw new Error(error.message);

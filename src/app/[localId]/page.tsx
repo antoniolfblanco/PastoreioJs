@@ -28,6 +28,7 @@ async function buscarAnimaisInicio(supabase: ClienteServidor, localId: string): 
       .eq("origem_registro", "proprio")
       .eq("situacao", "ativo")
       .order("criado_em", { ascending: false })
+      .order("id")
       .range(pagina * TAMANHO_PAGINA, pagina * TAMANHO_PAGINA + TAMANHO_PAGINA - 1);
 
     if (error) throw new Error("Não foi possível carregar os animais: " + error.message);
