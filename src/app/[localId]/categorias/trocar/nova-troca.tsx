@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import { useMoeda } from "@/components/moeda";
 import { toast } from "sonner";
 import { Plus, X, ChevronDown, ChevronRight, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,10 +21,6 @@ function hojeISO() {
 
 function formatarData(data: string) {
   return new Date(data + "T00:00:00").toLocaleDateString("pt-BR");
-}
-
-function formatarReais(valor: string) {
-  return Number(valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
 const rotulosSexo: Record<string, string> = { macho: "Macho", femea: "Fêmea", desconhecido: "sem sexo" };
@@ -51,6 +48,7 @@ export function NovaTroca({
   animais: AnimalTroca[];
   categorias: OpcaoCategoria[];
 }) {
+  const formatarReais = useMoeda().formatarTexto;
   const [aberta, setAberta] = useState(false);
 
   const [especie, setEspecie] = useState<Especie>("bovino");

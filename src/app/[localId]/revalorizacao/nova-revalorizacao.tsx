@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import { useMoeda } from "@/components/moeda";
 import { toast } from "sonner";
 import { Plus, X, ChevronDown, ChevronRight, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ import { CampoValorReais } from "@/components/campo-valor-reais";
 import { CardSelecaoAnimais, identificacaoAnimal, type Especie } from "@/components/card-selecao-animais";
 import { revalorizarAnimais } from "@/lib/actions/revalorizacao";
 import type { AnimalValor } from "./page";
-import { reais, valorEstoque } from "./valores";
+import { valorEstoque } from "./valores";
 
 // Cada "Adicionar" vira um lote: os animais marcados naquele momento com o
 // valor novo por cabeça. Ao finalizar, todos os lotes são gravados.
@@ -29,6 +30,7 @@ function somaValores(animais: AnimalValor[]) {
 }
 
 export function NovaRevalorizacao({ localId, animais }: { localId: string; animais: AnimalValor[] }) {
+  const reais = useMoeda().formatar;
   const [aberta, setAberta] = useState(false);
   const [especie, setEspecie] = useState<Especie>("bovino");
   const [marcados, setMarcados] = useState<Set<string>>(new Set());

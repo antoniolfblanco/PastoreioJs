@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { SimboloMoeda } from "@/components/moeda";
 import { toast } from "sonner";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -196,7 +197,7 @@ export function DialogoAnimal({
               )}
 
               <div className="flex flex-col gap-2">
-                <Label htmlFor="valorAnimal">Valor (R$, opcional)</Label>
+                <Label htmlFor="valorAnimal">Valor (<SimboloMoeda />, opcional)</Label>
                 <CampoValorReais value={valor} onChange={setValor} className="max-w-40" />
               </div>
 

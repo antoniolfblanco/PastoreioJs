@@ -4,6 +4,3 @@ export function valorEstoque(a: { valor: number | null; valor_atual: number | nu
   return a.valor_atual ?? a.valor;
 }
 
-export function reais(v: number) {
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useMoeda } from "@/components/moeda";
 import {
   ArrowLeftRight,
   Scale,
@@ -82,11 +83,8 @@ function descreverTempoDecorrido(data: string) {
   return meses === 1 ? "há 1 mês" : `há ${meses} meses`;
 }
 
-function formatarReais(valor: number) {
-  return valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-}
-
 export function CartaoEvento({ evento }: { evento: EventoDiario }) {
+  const formatarReais = useMoeda().formatar;
   const info = tipos[evento.tipo] ?? tipos.outro;
   const Icone = info.icone;
   const rodape = [evento.responsavel && `por ${evento.responsavel}`, evento.valor !== null && formatarReais(evento.valor)]

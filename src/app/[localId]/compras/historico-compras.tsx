@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import { useMoeda, SimboloMoeda } from "@/components/moeda";
 import {
   Pencil,
   Trash2,
@@ -32,10 +33,6 @@ import type { Compra } from "./page";
 
 function formatarData(data: string | null) {
   return data ? new Date(data + "T00:00:00").toLocaleDateString("pt-BR") : "—";
-}
-
-function formatarReais(valor: number | null) {
-  return valor != null ? valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "—";
 }
 
 type ColunaId = "data" | "descricao" | "fornecedor" | "quantidade" | "valor" | "pago";
@@ -73,6 +70,7 @@ type Props = {
 };
 
 export function HistoricoCompras({ localId, compras, podeEditar }: Props) {
+  const formatarReais = useMoeda().formatarOuTraco;
   const [ordenacao, setOrdenacao] = useState<{ coluna: ColunaId; desc: boolean }>({ coluna: "data", desc: true });
   const [aberto, setAberto] = useState(false);
   const [expandidas, setExpandidas] = useState<Set<string>>(new Set());
@@ -361,7 +359,7 @@ function ConteudoDefinirValorTotal({
         registrado, senão igual por cabeça.
       </p>
       <div className="flex flex-col gap-2">
-        <Label htmlFor="valorTotalCompra">Valor total (R$)</Label>
+        <Label htmlFor="valorTotalCompra">Valor total (<SimboloMoeda />)</Label>
         <CampoValorReais value={valor} onChange={setValor} />
       </div>
       {erro && <p className="text-sm text-destructive">{erro}</p>}
@@ -433,7 +431,7 @@ function ConteudoDefinirValorAnimal({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
-        <Label htmlFor="valorAnimalCompra">Valor (R$)</Label>
+        <Label htmlFor="valorAnimalCompra">Valor (<SimboloMoeda />)</Label>
         <CampoValorReais value={valor} onChange={setValor} />
       </div>
       {erro && <p className="text-sm text-destructive">{erro}</p>}

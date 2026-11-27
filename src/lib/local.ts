@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { criarClienteServidor } from "@/lib/supabase/server";
+import type { Moeda } from "@/lib/moeda";
 
 export type PerfilLocal = "gerente" | "capataz" | "peao";
 
@@ -7,6 +8,7 @@ export type LocalAtual = {
   id: string;
   nome: string;
   codigo: string;
+  moeda: Moeda;
   perfil: PerfilLocal;
 };
 
@@ -18,7 +20,7 @@ export async function buscarLocalAtual(localId: string): Promise<LocalAtual> {
   const supabase = await criarClienteServidor();
   const { data } = await supabase
     .from("usuario_locais")
-    .select("perfil, locais(id, nome, codigo)")
+    .select("perfil, locais(id, nome, codigo, moeda)")
     .eq("local_id", localId)
     .maybeSingle();
 
@@ -27,7 +29,7 @@ export async function buscarLocalAtual(localId: string): Promise<LocalAtual> {
   const local = Array.isArray(data.locais) ? data.locais[0] : data.locais;
   if (!local) notFound();
 
-  return { id: local.id, nome: local.nome, codigo: local.codigo, perfil: data.perfil };
+  return { id: local.id, nome: local.nome, codigo: local.codigo, moeda: (local.moeda as Moeda) ?? "BRL", perfil: data.perfil };
 }
 
 export function ehGerente(perfil: PerfilLocal) {

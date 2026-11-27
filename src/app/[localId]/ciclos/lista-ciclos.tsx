@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useMoeda } from "@/components/moeda";
 import { toast } from "sonner";
 import { CalendarClock, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,10 +23,6 @@ function formatarData(data: string | null) {
   return data ? new Date(data + "T00:00:00").toLocaleDateString("pt-BR") : "em aberto";
 }
 
-function reais(v: number | null) {
-  return v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-}
-
 function hojeISO() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -35,6 +32,7 @@ function hojeISO() {
 // encerra o atual (com estoque e valor finais) e abre o novo com o rebanho
 // de agora como estoque inicial.
 export function ListaCiclos({ localId, ciclos, podeEditar }: { localId: string; ciclos: Ciclo[]; podeEditar: boolean }) {
+  const reais = useMoeda().formatarOuTraco;
   const [dialogoAberto, setDialogoAberto] = useState(false);
   const ativo = ciclos.find((c) => c.ativo) ?? null;
 

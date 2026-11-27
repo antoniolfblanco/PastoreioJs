@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import { useMoeda } from "@/components/moeda";
 import { ArrowLeftRight, ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -28,10 +29,6 @@ const rotulosStatus: Record<StatusTransferencia, string> = {
 
 function formatarData(data: string) {
   return new Date(data + "T00:00:00").toLocaleDateString("pt-BR");
-}
-
-function reais(v: number) {
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
 function valorTotal(t: Transferencia) {
@@ -79,6 +76,7 @@ export function HistoricoTransferencias({
   ciclo: CicloPeriodo;
   localCodigo: string;
 }) {
+  const reais = useMoeda().formatar;
   const { dentro, seletor } = usePeriodo(ciclo);
   const [direcoesFiltro, setDirecoesFiltro] = useState<Set<string>>(new Set());
   const [especiesFiltro, setEspeciesFiltro] = useState<Set<string>>(new Set());

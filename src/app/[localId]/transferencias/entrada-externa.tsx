@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useMoeda } from "@/components/moeda";
 import { toast } from "sonner";
 import { Plus, X, ArrowRight } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -24,10 +25,6 @@ const grausSangue = ["PO", "PC", "1/4", "1/2", "SR", "Desconhecido"];
 
 function hojeISO() {
   return new Date().toISOString().slice(0, 10);
-}
-
-function reais(v: number) {
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
 // Brincos colados um por linha (ou separados por vírgula/ponto e vírgula).
@@ -63,6 +60,7 @@ export function EntradaExterna({
   categorias: OpcaoCategoria[];
   racas: OpcaoRaca[];
 }) {
+  const reais = useMoeda().formatar;
   const racaPadrao = racas.find((r) => r.padrao)?.id ?? "";
   const [aberta, setAberta] = useState(false);
   // Dados da transferência (valem para todos os lotes).

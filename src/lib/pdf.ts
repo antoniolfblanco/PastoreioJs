@@ -9,6 +9,7 @@
 // Sem travessão "—" nos textos: a fonte padrão do PDF não garante o glifo
 // (o app achou isso na prática) — usar hífen simples.
 import type { jsPDF } from "jspdf";
+import { formatarMoeda, moedaAtual } from "@/lib/moeda";
 
 type Rgb = [number, number, number];
 
@@ -233,8 +234,9 @@ export function dataBr(data: string) {
   return new Date(data + "T00:00:00").toLocaleDateString("pt-BR");
 }
 
+// Na moeda do local (definida pelo MoedaProvider; os PDFs são gerados no navegador).
 export function reais(valor: number) {
-  return textoPdf(valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
+  return textoPdf(formatarMoeda(valor, moedaAtual()));
 }
 
 export function hojeIso() {

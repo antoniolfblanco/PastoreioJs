@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import { useMoeda } from "@/components/moeda";
 import { toast } from "sonner";
 import { Plus, X, ChevronDown, ChevronRight, ArrowRight, TriangleAlert } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -18,10 +19,6 @@ import type { AnimalParaVenda, Especie } from "./page";
 
 function hojeISO() {
   return new Date().toISOString().slice(0, 10);
-}
-
-function formatarReais(valor: number | null) {
-  return valor != null ? valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "—";
 }
 
 function formatarKg(peso: number | null) {
@@ -56,6 +53,8 @@ function valorPorAnimal(item: ItemVenda): number | null {
 }
 
 export function NovaVenda({ localId, animais }: { localId: string; animais: AnimalParaVenda[] }) {
+  const formatarReais = useMoeda().formatarOuTraco;
+  const { simbolo } = useMoeda();
   const [aberta, setAberta] = useState(false);
 
   // Dados da venda
@@ -361,7 +360,7 @@ export function NovaVenda({ localId, animais }: { localId: string; animais: Anim
             <CampoValorReais
               value={preco}
               onChange={setPreco}
-              placeholder={modoPreco === "kg" ? "R$ / kg" : "R$ / cabeça"}
+              placeholder={modoPreco === "kg" ? `${simbolo} / kg` : `${simbolo} / cabeça`}
             />
           </div>
 

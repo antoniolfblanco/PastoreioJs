@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useMoeda } from "@/components/moeda";
 import { Plus, Layers, Trash2, Beef, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,11 +31,6 @@ const especies: { value: Especie; rotulo: string }[] = [
 ];
 const rotulosSexo: Record<string, string> = { macho: "Macho", femea: "Fêmea", desconhecido: "—" };
 const grausSangue = ["PO", "PC", "1/4", "1/2", "SR", "Desconhecido"];
-
-function formatarValor(valor: number | null) {
-  if (valor === null) return "—";
-  return valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-}
 
 function identificacao(a: Animal) {
   return [a.brinco, a.tatuagem, a.nome].filter(Boolean).join(" • ") || "Sem identificação";
@@ -104,6 +100,7 @@ export function TabelaAnimais({
   areaInicialId,
   categoriaInicialId,
 }: Props) {
+  const formatarValor = useMoeda().formatarOuTraco;
   const [especieSelecionada, setEspecieSelecionada] = useState<Especie>(especieInicial ?? "bovino");
   const [busca, setBusca] = useState("");
   const [areasFiltro, setAreasFiltro] = useState<Set<string>>(

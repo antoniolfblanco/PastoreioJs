@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
+import { SimboloMoeda } from "@/components/moeda";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -113,7 +114,7 @@ export function DialogoAnimalLote({
 
             <div className="grid grid-cols-2 gap-4">
               <div className="flex flex-col gap-2">
-                <Label htmlFor="valorAnimalLote">Valor por cabeça (R$, opcional)</Label>
+                <Label htmlFor="valorAnimalLote">Valor por cabeça (<SimboloMoeda />, opcional)</Label>
                 <CampoValorReais value={valor} onChange={setValor} className="max-w-40" />
               </div>
               <div className="flex flex-col gap-2">

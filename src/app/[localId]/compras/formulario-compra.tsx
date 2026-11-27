@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useMoeda, SimboloMoeda } from "@/components/moeda";
 import { toast } from "sonner";
 import { Plus, Trash2, Calculator } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -38,10 +39,6 @@ const grausSangue = ["PO", "PC", "1/4", "1/2", "SR", "Desconhecido"];
 
 function exigeRegistro(grauSangue: string) {
   return grauSangue !== "SR" && grauSangue !== "Desconhecido";
-}
-
-function formatarReais(valor: number) {
-  return valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
 const hojeISO = new Date().toISOString().slice(0, 10);
@@ -85,6 +82,7 @@ type Props = {
 };
 
 export function FormularioCompra({ localId, areas, categorias, racas, categoriasIvz, podeEditar }: Props) {
+  const formatarReais = useMoeda().formatar;
   const [emAndamento, setEmAndamento] = useState(false);
   const [erro, setErro] = useState<string | undefined>();
 
@@ -425,11 +423,11 @@ export function FormularioCompra({ localId, areas, categorias, racas, categorias
               checked={precificarPorPeso}
               onCheckedChange={(v) => setPrecificarPorPeso(v === true)}
             />
-            <Label htmlFor="precificarPorPesoCompra">Precificar por peso (R$/kg)</Label>
+            <Label htmlFor="precificarPorPesoCompra">Precificar por peso (<SimboloMoeda />/kg)</Label>
           </div>
           {precificarPorPeso ? (
             <div className="flex flex-col gap-2 sm:max-w-52">
-              <Label htmlFor="valorKgCompraItem">Valor por kg (R$)</Label>
+              <Label htmlFor="valorKgCompraItem">Valor por kg (<SimboloMoeda />)</Label>
               <Input
                 id="valorKgCompraItem"
                 type="number"
@@ -440,7 +438,7 @@ export function FormularioCompra({ localId, areas, categorias, racas, categorias
             </div>
           ) : (
             <div className="flex flex-col gap-2 sm:max-w-52">
-              <Label htmlFor="valorUnitarioCompraItem">Valor por cabeça (R$)</Label>
+              <Label htmlFor="valorUnitarioCompraItem">Valor por cabeça (<SimboloMoeda />)</Label>
               <Input
                 id="valorUnitarioCompraItem"
                 type="number"

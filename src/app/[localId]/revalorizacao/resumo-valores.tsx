@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useMoeda } from "@/components/moeda";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Table,
@@ -14,7 +15,7 @@ import {
 import { FiltroMultiSelecao } from "@/components/filtro-multi-selecao";
 import { cn } from "@/lib/utils";
 import type { AnimalValor } from "./page";
-import { reais, valorEstoque } from "./valores";
+import { valorEstoque } from "./valores";
 
 const especies = [
   { value: "bovino", rotulo: "Bovinos" },
@@ -26,6 +27,7 @@ const especies = [
 // categoria. Não há histórico de revalorizações (o banco só guarda o valor
 // atual), então o "antes e depois" se vê aqui.
 export function ResumoValores({ animais }: { animais: AnimalValor[] }) {
+  const reais = useMoeda().formatar;
   const [especie, setEspecie] = useState<string>("bovino");
   const [areasFiltro, setAreasFiltro] = useState<Set<string>>(new Set());
 

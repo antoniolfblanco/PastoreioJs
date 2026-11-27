@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useMoeda } from "@/components/moeda";
 import { Search } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -121,6 +122,7 @@ export function NovaTransferencia({
   animais: AnimalSelecionavel[];
   outrosLocais: OpcaoLocal[];
 }) {
+  const { formatarTexto } = useMoeda();
   const iniciais = (): Dados => ({
     tipo: outrosLocais.length > 0 ? "meus" : "codigo",
     localId: "",
@@ -241,7 +243,7 @@ export function NovaTransferencia({
         detalhes: [
           formatarData(d.data),
           d.tipo === "externo" && "fora do sistema",
-          d.valor && `${Number(d.valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}/cab.`,
+          d.valor && `${formatarTexto(d.valor)}/cab.`,
           d.descricao,
         ],
       })}

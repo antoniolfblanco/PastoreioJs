@@ -1,6 +1,7 @@
 // Os PDFs do PastoreioJS, com o mesmo conteúdo e visual dos PDFs do app
 // Flutter (relatorio_movimentacoes_screen, relatorio_lotacao_areas_screen,
 // relatorio_venda_pdf, relatorio_mortes_pdf) e o do Diário.
+import { moedaAtual, simboloMoeda } from "@/lib/moeda";
 import { RelatorioPdf, COR_VERDE, COR_VERMELHO, dataBr, hojeIso, reais, type LinhaPdf } from "@/lib/pdf";
 import type {
   LinhaMovimentacao,
@@ -341,7 +342,7 @@ export async function gerarPdfVenda(localNome: string, venda: VendaPdf) {
   pdf.espaco(14);
   pdf.secao("Por categoria");
   pdf.tabela({
-    cabecalho: ["Categoria", "Qtd", "Peso médio", "Preço médio (R$/kg)", "Valor médio/animal", "Valor total"],
+    cabecalho: ["Categoria", "Qtd", "Peso médio", `Preço médio (${simboloMoeda(moedaAtual())}/kg)`, "Valor médio/animal", "Valor total"],
     linhas: Array.from(porCategoria.entries())
       .sort(([a], [b]) => a.localeCompare(b, "pt-BR"))
       .map(([cat, c]) => [

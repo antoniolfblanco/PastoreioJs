@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import { useMoeda, SimboloMoeda } from "@/components/moeda";
 import {
   Pencil,
   Trash2,
@@ -35,10 +36,6 @@ import type { Venda } from "./page";
 
 function formatarData(data: string | null) {
   return data ? new Date(data + "T00:00:00").toLocaleDateString("pt-BR") : "—";
-}
-
-function formatarReais(valor: number | null) {
-  return valor != null ? valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "—";
 }
 
 function valorAnimal(a: Venda["animais"][number]) {
@@ -81,6 +78,7 @@ type Props = {
 };
 
 export function HistoricoVendas({ localId, localNome, vendas, podeEditar }: Props) {
+  const formatarReais = useMoeda().formatarOuTraco;
   const [ordenacao, setOrdenacao] = useState<{ coluna: ColunaId; desc: boolean }>({ coluna: "data", desc: true });
   const [aberto, setAberto] = useState(false);
   const [expandidas, setExpandidas] = useState<Set<string>>(new Set());
@@ -408,7 +406,7 @@ function ConteudoValorTotal({
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">{descricao}</p>
       <div className="flex flex-col gap-2">
-        <Label htmlFor="valorTotalVenda">Valor total (R$)</Label>
+        <Label htmlFor="valorTotalVenda">Valor total (<SimboloMoeda />)</Label>
         <CampoValorReais value={valor} onChange={setValor} />
       </div>
       {erro && <p className="text-sm text-destructive">{erro}</p>}

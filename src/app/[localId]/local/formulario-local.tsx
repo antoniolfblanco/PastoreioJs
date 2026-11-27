@@ -50,6 +50,22 @@ export function FormularioLocal({ local, podeEditar }: { local: Local; podeEdita
               />
             </div>
           </div>
+          <div className="flex flex-col gap-2 sm:max-w-xs">
+            <Label htmlFor="moeda">Moeda dos valores</Label>
+            <select
+              id="moeda"
+              name="moeda"
+              defaultValue={local.moeda}
+              disabled={!podeEditar}
+              className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm dark:bg-input/30"
+            >
+              <option value="BRL">Real (R$ 1.234,56)</option>
+              <option value="USD">Dólar (US$ 1,234.56)</option>
+            </select>
+            <span className="text-xs text-muted-foreground">
+              Só muda o símbolo e o formato nas telas e relatórios; os valores não são convertidos.
+            </span>
+          </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="observacoes">Observações</Label>
             <Textarea

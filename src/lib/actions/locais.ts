@@ -54,11 +54,13 @@ export async function atualizarLocal(
   const endereco = (formData.get("endereco") as string)?.trim();
   const localizacao = (formData.get("localizacao") as string)?.trim();
   const observacoes = (formData.get("observacoes") as string)?.trim();
+  const moeda = formData.get("moeda") === "USD" ? "USD" : "BRL";
 
   const supabase = await criarClienteServidor();
   const { error } = await supabase
     .from("locais")
     .update({
+      moeda,
       nome,
       tamanho: tamanho ? Number(tamanho) : null,
       endereco: endereco || null,

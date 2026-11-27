@@ -9,6 +9,7 @@ export type Local = {
   id: string;
   nome: string;
   codigo: string;
+  moeda: "BRL" | "USD";
   tamanho: number | null;
   endereco: string | null;
   localizacao: string | null;
@@ -43,7 +44,7 @@ export default async function LocalPage({
   const supabase = await criarClienteServidor();
   const { data: local } = await supabase
     .from("locais")
-    .select("id, nome, codigo, tamanho, endereco, localizacao, observacoes")
+    .select("id, nome, codigo, moeda, tamanho, endereco, localizacao, observacoes")
     .eq("id", localId)
     .single();
 

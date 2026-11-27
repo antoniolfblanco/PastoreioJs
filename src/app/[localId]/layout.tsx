@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { NavPrincipal } from "./nav-principal";
 import { SidebarPrincipal } from "./sidebar-principal";
+import { MoedaProvider } from "@/components/moeda";
 
 const navegacaoPrincipal = [
   { rotulo: "Início", href: "" },
@@ -121,6 +122,7 @@ export default async function LocalLayout({
   ];
 
   return (
+    <MoedaProvider moeda={local.moeda}>
     <div className="flex flex-1">
       {/* Desktop: sidebar colapsável, substitui a barra horizontal. */}
       <SidebarPrincipal
@@ -205,5 +207,6 @@ export default async function LocalLayout({
         </main>
       </div>
     </div>
+    </MoedaProvider>
   );
 }
