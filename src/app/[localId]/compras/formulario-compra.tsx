@@ -3,7 +3,9 @@
 import { useMemo, useState } from "react";
 import { useMoeda, SimboloMoeda } from "@/components/moeda";
 import { toast } from "sonner";
-import { Plus, Trash2, Calculator } from "lucide-react";
+import { Plus, X, ArrowRight, Calculator } from "lucide-react";
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { TabelaResumo, contar } from "@/components/tabela-resumo";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,15 +18,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableFooter,
-  TableHead,
-  TableRow,
-  TableCell,
-} from "@/components/ui/table";
 import { CampoValorReais } from "@/components/campo-valor-reais";
 import { cn } from "@/lib/utils";
 import { ratearValorTotal, rateioPorPeso } from "@/lib/rateio";
@@ -83,6 +76,7 @@ type Props = {
 
 export function FormularioCompra({ localId, areas, categorias, racas, categoriasIvz, podeEditar }: Props) {
   const formatarReais = useMoeda().formatar;
+  const [aberta, setAberta] = useState(false);
   const [emAndamento, setEmAndamento] = useState(false);
   const [erro, setErro] = useState<string | undefined>();
 
@@ -257,157 +251,179 @@ export function FormularioCompra({ localId, areas, categorias, racas, categorias
     setObservacoes("");
     setItens([]);
     setValorTotalRatear("");
+    setAberta(false);
+  }
+
+  function cancelar() {
+    if (itens.length > 0 && !confirm("Descartar os animais da lista?")) return;
+    setItens([]);
+    setValorTotalRatear("");
+    setErro(undefined);
+    setErroItem(undefined);
+    setAberta(false);
   }
 
   if (!podeEditar) return null;
 
+  if (!aberta) {
+    return (
+      <div>
+        <Button onClick={() => setAberta(true)}>
+          <Plus className="size-4" />
+          Nova compra
+        </Button>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex flex-col gap-4 rounded-lg border p-4">
-      <h2 className="text-lg font-semibold">Registrar compra</h2>
-
-      <div className="flex flex-col gap-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-2 sm:col-span-2">
-            <Label htmlFor="descricaoCompraNova">Descrição</Label>
-            <Input
-              id="descricaoCompraNova"
-              name="descricao"
-              placeholder="Ex.: reposição de recria, lote de invernada..."
-              value={descricao}
-              onChange={(e) => setDescricao(e.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="fornecedorCompraNova">Fornecedor</Label>
-            <Input id="fornecedorCompraNova" name="fornecedor" value={fornecedor} onChange={(e) => setFornecedor(e.target.value)} />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="dataCompraNova">Data da compra</Label>
-            <Input
-              id="dataCompraNova"
-              name="data"
-              type="date"
-              max={hojeISO}
-              value={data}
-              onChange={(e) => setData(e.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="prazoPagamentoCompraNova">Prazo de pagamento</Label>
-            <Input
-              id="prazoPagamentoCompraNova"
-              name="prazoPagamento"
-              type="date"
-              value={prazoPagamento}
-              onChange={(e) => setPrazoPagamento(e.target.value)}
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            <Checkbox id="pagoCompraNova" name="pago" checked={pago} onCheckedChange={(v) => setPago(v === true)} />
-            <Label htmlFor="pagoCompraNova">Pago</Label>
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="responsavelCompraNova">Responsável</Label>
-            <Input
-              id="responsavelCompraNova"
-              name="responsavel"
-              value={responsavel}
-              onChange={(e) => setResponsavel(e.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-2 sm:col-span-2">
-            <Label htmlFor="observacoesCompraNova">Observações</Label>
-            <Textarea
-              id="observacoesCompraNova"
-              name="observacoes"
-              value={observacoes}
-              onChange={(e) => setObservacoes(e.target.value)}
-            />
-          </div>
+    <div className="flex flex-col gap-4 rounded-xl border p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold">Registrar compra</h2>
+        <div className="flex flex-wrap items-center gap-1">
+          {Object.entries(rotulosEspecie).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => {
+                setEspecie(value as Especie);
+                setCategoriaId("");
+              }}
+              className={cn(buttonVariants({ variant: especie === value ? "secondary" : "ghost", size: "sm" }))}
+            >
+              {label}
+            </button>
+          ))}
+          <Button variant="ghost" size="sm" onClick={cancelar}>
+            <X className="size-4" />
+            Cancelar
+          </Button>
         </div>
+      </div>
 
-        <div className="flex flex-col gap-3 border-t pt-4">
-          <h3 className="text-sm font-medium text-muted-foreground">Adicionar animais à compra</h3>
-
-          <div className="flex flex-wrap items-center gap-1">
-            {Object.entries(rotulosEspecie).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => {
-                  setEspecie(value as Especie);
-                  setCategoriaId("");
-                }}
-                className={cn(buttonVariants({ variant: especie === value ? "secondary" : "ghost", size: "sm" }))}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <CampoArea
-              htmlId="areaCompraItem"
-              value={areaId}
-              onValueChange={setAreaId}
-              areas={areasLocais}
-              localId={localId}
-              onCriada={(a) => setAreasLocais((atual) => [...atual, a])}
-            />
-            <CampoCategoria
-              htmlId="categoriaCompraItem"
-              value={categoriaId}
-              onValueChange={setCategoriaId}
-              categorias={categoriasDaEspecie}
-              categoriasIvz={categoriasIvz}
-              especie={especie}
-              localId={localId}
-              onCriada={(c) => setCategoriasLocais((atual) => [...atual, c])}
-            />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <CampoRaca
-              htmlId="racaCompraItem"
-              value={racaId}
-              onValueChange={setRacaId}
-              racas={racasLocais}
-              localId={localId}
-              onCriada={(r) => setRacasLocais((atual) => [...atual, r])}
-            />
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="grauSangueCompraItem">Grau de sangue</Label>
-              <Select
-                value={grauSangue}
-                onValueChange={(v) => setGrauSangue(v ?? "Desconhecido")}
-                items={grausSangue.map((g) => ({ value: g, label: g }))}
-              >
-                <SelectTrigger id="grauSangueCompraItem" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {grausSangue.map((g) => (
-                    <SelectItem key={g} value={g}>
-                      {g}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem_minmax(0,1fr)]">
+        {/* Card 1: dados da compra */}
+        <Card className="min-w-0 self-start">
+          <CardHeader>
+            <CardTitle>Compra</CardTitle>
+            <CardDescription>Dados gerais — valem pra todos os animais.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="descricaoCompraNova">Descrição</Label>
+              <Input
+                id="descricaoCompraNova"
+                placeholder="Ex.: reposição de recria, lote de invernada..."
+                value={descricao}
+                onChange={(e) => setDescricao(e.target.value)}
+              />
             </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="fornecedorCompraNova">Fornecedor</Label>
+              <Input id="fornecedorCompraNova" value={fornecedor} onChange={(e) => setFornecedor(e.target.value)} />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="dataCompraNova">Data da compra</Label>
+                <Input
+                  id="dataCompraNova"
+                  type="date"
+                  max={hojeISO}
+                  value={data}
+                  onChange={(e) => setData(e.target.value)}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="prazoPagamentoCompraNova">Prazo de pagamento</Label>
+                <Input
+                  id="prazoPagamentoCompraNova"
+                  type="date"
+                  value={prazoPagamento}
+                  onChange={(e) => setPrazoPagamento(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Checkbox id="pagoCompraNova" checked={pago} onCheckedChange={(v) => setPago(v === true)} />
+              <Label htmlFor="pagoCompraNova">Pago</Label>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="responsavelCompraNova">Responsável</Label>
+              <Input id="responsavelCompraNova" value={responsavel} onChange={(e) => setResponsavel(e.target.value)} />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="observacoesCompraNova">Observações</Label>
+              <Textarea
+                id="observacoesCompraNova"
+                value={observacoes}
+                onChange={(e) => setObservacoes(e.target.value)}
+                className="min-h-16"
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Meio: dados dos animais */}
+        <div className="flex flex-col gap-3 self-start rounded-xl border bg-muted/30 p-4">
+          <h3 className="font-medium">Animais — {rotulosEspecie[especie]}</h3>
+          <CampoArea
+            htmlId="areaCompraItem"
+            value={areaId}
+            onValueChange={setAreaId}
+            areas={areasLocais}
+            localId={localId}
+            onCriada={(a) => setAreasLocais((atual) => [...atual, a])}
+          />
+          <CampoCategoria
+            htmlId="categoriaCompraItem"
+            value={categoriaId}
+            onValueChange={setCategoriaId}
+            categorias={categoriasDaEspecie}
+            categoriasIvz={categoriasIvz}
+            especie={especie}
+            localId={localId}
+            onCriada={(c) => setCategoriasLocais((atual) => [...atual, c])}
+          />
+          <CampoRaca
+            htmlId="racaCompraItem"
+            value={racaId}
+            onValueChange={setRacaId}
+            racas={racasLocais}
+            localId={localId}
+            onCriada={(r) => setRacasLocais((atual) => [...atual, r])}
+          />
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="grauSangueCompraItem">Grau de sangue</Label>
+            <Select
+              value={grauSangue}
+              onValueChange={(v) => setGrauSangue(v ?? "Desconhecido")}
+              items={grausSangue.map((g) => ({ value: g, label: g }))}
+            >
+              <SelectTrigger id="grauSangueCompraItem" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {grausSangue.map((g) => (
+                  <SelectItem key={g} value={g}>
+                    {g}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           {exigeRegistro(grauSangue) && (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="registroProvisorioCompraItem">Registro provisório</Label>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="registroProvisorioCompraItem">Reg. provisório</Label>
                 <Input
                   id="registroProvisorioCompraItem"
                   value={registroProvisorio}
                   onChange={(e) => setRegistroProvisorio(e.target.value)}
                 />
               </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="registroDefinitivoCompraItem">Registro definitivo</Label>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="registroDefinitivoCompraItem">Reg. definitivo</Label>
                 <Input
                   id="registroDefinitivoCompraItem"
                   value={registroDefinitivo}
@@ -417,40 +433,8 @@ export function FormularioCompra({ localId, areas, categorias, racas, categorias
             </div>
           )}
 
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id="precificarPorPesoCompra"
-              checked={precificarPorPeso}
-              onCheckedChange={(v) => setPrecificarPorPeso(v === true)}
-            />
-            <Label htmlFor="precificarPorPesoCompra">Precificar por peso (<SimboloMoeda />/kg)</Label>
-          </div>
-          {precificarPorPeso ? (
-            <div className="flex flex-col gap-2 sm:max-w-52">
-              <Label htmlFor="valorKgCompraItem">Valor por kg (<SimboloMoeda />)</Label>
-              <Input
-                id="valorKgCompraItem"
-                type="number"
-                step="0.01"
-                value={valorKg}
-                onChange={(e) => setValorKg(e.target.value)}
-              />
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2 sm:max-w-52">
-              <Label htmlFor="valorUnitarioCompraItem">Valor por cabeça (<SimboloMoeda />)</Label>
-              <Input
-                id="valorUnitarioCompraItem"
-                type="number"
-                step="0.01"
-                value={valorUnitario}
-                onChange={(e) => setValorUnitario(e.target.value)}
-              />
-            </div>
-          )}
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="quantidadeCompraItem">Quantidade</Label>
               <Input
                 id="quantidadeCompraItem"
@@ -460,37 +444,39 @@ export function FormularioCompra({ localId, areas, categorias, racas, categorias
                 onChange={(e) => setQuantidade(e.target.value)}
               />
             </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="dataNascimentoCompraItem">Data de nascimento</Label>
-              <Input
-                id="dataNascimentoCompraItem"
-                type="date"
-                max={hojeISO}
-                value={dataNascimento}
-                onChange={(e) => setDataNascimento(e.target.value)}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="pesoCompraItem">Peso (kg)</Label>
               <Input id="pesoCompraItem" type="number" step="0.1" value={peso} onChange={(e) => setPeso(e.target.value)} />
             </div>
           </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="dataNascimentoCompraItem">Data de nascimento</Label>
+            <Input
+              id="dataNascimentoCompraItem"
+              type="date"
+              max={hojeISO}
+              value={dataNascimento}
+              onChange={(e) => setDataNascimento(e.target.value)}
+            />
+          </div>
 
           {quantidade === "1" && (
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="flex flex-col gap-2">
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="brincoCompraItem">Brinco</Label>
+                  <Input id="brincoCompraItem" value={brinco} onChange={(e) => setBrinco(e.target.value.toUpperCase())} />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="tatuagemCompraItem">Tatuagem</Label>
+                  <Input id="tatuagemCompraItem" value={tatuagem} onChange={(e) => setTatuagem(e.target.value)} />
+                </div>
+              </div>
+              <div className="flex flex-col gap-1.5">
                 <Label htmlFor="nomeCompraItem">Nome</Label>
                 <Input id="nomeCompraItem" value={nome} onChange={(e) => setNome(e.target.value)} />
               </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="brincoCompraItem">Brinco</Label>
-                <Input id="brincoCompraItem" value={brinco} onChange={(e) => setBrinco(e.target.value.toUpperCase())} />
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="tatuagemCompraItem">Tatuagem</Label>
-                <Input id="tatuagemCompraItem" value={tatuagem} onChange={(e) => setTatuagem(e.target.value)} />
-              </div>
-            </div>
+            </>
           )}
 
           {categoriaSelecionada?.sexo === "macho" && (
@@ -500,86 +486,140 @@ export function FormularioCompra({ localId, areas, categorias, racas, categorias
             </div>
           )}
 
-          {previaValor != null && (
-            <p className="text-sm text-muted-foreground">Valor deste item: {formatarReais(previaValor)}</p>
-          )}
+          <div className="flex flex-col gap-2 border-t pt-3">
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="precificarPorPesoCompra"
+                checked={precificarPorPeso}
+                onCheckedChange={(v) => setPrecificarPorPeso(v === true)}
+              />
+              <Label htmlFor="precificarPorPesoCompra">Precificar por peso (<SimboloMoeda />/kg)</Label>
+            </div>
+            {precificarPorPeso ? (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="valorKgCompraItem">Valor por kg (<SimboloMoeda />)</Label>
+                <Input
+                  id="valorKgCompraItem"
+                  type="number"
+                  step="0.01"
+                  value={valorKg}
+                  onChange={(e) => setValorKg(e.target.value)}
+                />
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="valorUnitarioCompraItem">Valor por cabeça (<SimboloMoeda />)</Label>
+                <Input
+                  id="valorUnitarioCompraItem"
+                  type="number"
+                  step="0.01"
+                  value={valorUnitario}
+                  onChange={(e) => setValorUnitario(e.target.value)}
+                />
+              </div>
+            )}
+            {previaValor != null && (
+              <p className="text-sm text-muted-foreground">
+                Valor: {formatarReais(previaValor)}
+                {Number(quantidade) > 1 && ` × ${quantidade} = ${formatarReais(previaValor * Number(quantidade))}`}
+              </p>
+            )}
+          </div>
+
           {erroItem && <p className="text-sm text-destructive">{erroItem}</p>}
 
-          <div>
-            <Button type="button" variant="outline" onClick={adicionarItem}>
-              <Plus className="size-4" />
-              Adicionar à lista
-            </Button>
-          </div>
-        </div>
-
-        {itens.length > 0 && (
-          <div className="flex flex-col gap-3 border-t pt-4">
-            <h3 className="text-sm font-medium text-muted-foreground">Animais desta compra ({totalAnimais})</h3>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Item</TableHead>
-                  <TableHead>Categoria</TableHead>
-                  <TableHead className="text-right">Peso</TableHead>
-                  <TableHead className="text-right">Valor</TableHead>
-                  <TableHead className="w-10" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {itens.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell className="font-medium">{tituloItem(item)}</TableCell>
-                    <TableCell>{item.categoriaDescricao}</TableCell>
-                    <TableCell className="text-right tabular-nums">{item.peso != null ? `${item.peso} kg` : "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {item.valor != null ? formatarReais(item.valor * item.quantidade) : "—"}
-                      {item.quantidade > 1 && item.valor != null && (
-                        <span className="block text-xs text-muted-foreground">{formatarReais(item.valor)}/cabeça</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Button variant="ghost" size="icon" className="size-7 text-destructive" onClick={() => removerItem(item.id)}>
-                        <Trash2 className="size-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-              <TableFooter>
-                <TableRow>
-                  <TableCell colSpan={3} className="text-sm font-normal text-muted-foreground">
-                    {totalAnimais} animal(is)
-                  </TableCell>
-                  <TableCell className="text-right font-medium tabular-nums">{formatarReais(totalValor)}</TableCell>
-                  <TableCell />
-                </TableRow>
-              </TableFooter>
-            </Table>
-
-            <div className="flex flex-wrap items-end gap-2 rounded-md border bg-muted/30 p-3">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="valorTotalRatearCompra">
-                  Definir valor total {podeRatearPorPeso ? "(rateado por peso)" : "(dividido igual por cabeça)"}
-                </Label>
-                <CampoValorReais value={valorTotalRatear} onChange={setValorTotalRatear} className="w-40" />
-              </div>
-              <Button type="button" variant="outline" onClick={ratearTotal}>
-                <Calculator className="size-4" />
-                Ratear
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {erro && <p className="text-sm text-destructive">{erro}</p>}
-
-        <div>
-          <Button type="button" disabled={emAndamento || itens.length === 0} onClick={concluirCompra}>
-            {emAndamento ? "Registrando..." : `Concluir compra (${totalAnimais})`}
+          <Button type="button" onClick={adicionarItem}>
+            Adicionar {Number(quantidade) > 1 ? `(${quantidade})` : ""}
+            <ArrowRight className="size-4" />
           </Button>
         </div>
+
+        {/* Card 3: lista */}
+        <Card className="min-w-0">
+          <CardHeader>
+            <CardTitle>Animais desta compra</CardTitle>
+            <CardDescription>
+              {totalAnimais} animal(is) em {itens.length} lançamento(s) · {formatarReais(totalValor)}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {itens.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed py-10 text-center text-sm text-muted-foreground">
+                <p>Preencha os dados dos animais e clique em Adicionar.</p>
+              </div>
+            ) : (
+              <>
+                <div className="flex max-h-[32rem] flex-col gap-2 overflow-auto">
+                  {itens.map((item) => (
+                    <div key={item.id} className="flex gap-2 rounded-lg border p-3">
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
+                        <span className="font-medium">{tituloItem(item)}</span>
+                        <span className="text-muted-foreground">
+                          {item.categoriaDescricao} · {item.areaNome}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {[
+                            item.racaDescricao,
+                            item.grauSangue,
+                            item.peso != null ? `${item.peso} kg` : null,
+                            item.castrado ? "castrado" : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end text-sm tabular-nums">
+                        <span>{item.valor != null ? formatarReais(item.valor * item.quantidade) : "—"}</span>
+                        {item.quantidade > 1 && item.valor != null && (
+                          <span className="text-xs text-muted-foreground">{formatarReais(item.valor)}/cab.</span>
+                        )}
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 shrink-0 text-destructive"
+                        title="Tirar da lista"
+                        onClick={() => removerItem(item.id)}
+                      >
+                        <X className="size-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+
+                <TabelaResumo
+                  titulo="Por categoria"
+                  linhas={contar(itens.flatMap((i) => Array<string>(i.quantidade).fill(i.categoriaDescricao)))}
+                />
+
+                <div className="flex flex-wrap items-end gap-2 rounded-md border bg-muted/30 p-3">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="valorTotalRatearCompra">
+                      Definir valor total {podeRatearPorPeso ? "(rateado por peso)" : "(dividido igual por cabeça)"}
+                    </Label>
+                    <CampoValorReais value={valorTotalRatear} onChange={setValorTotalRatear} className="w-40" />
+                  </div>
+                  <Button type="button" variant="outline" onClick={ratearTotal}>
+                    <Calculator className="size-4" />
+                    Ratear
+                  </Button>
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
       </div>
+
+      {erro && <p className="text-sm text-destructive">{erro}</p>}
+
+      <Button
+        size="lg"
+        className="h-12 text-base"
+        disabled={emAndamento || itens.length === 0}
+        onClick={concluirCompra}
+      >
+        {emAndamento ? "Registrando..." : `Finalizar compra (${totalAnimais} animais · ${formatarReais(totalValor)})`}
+      </Button>
     </div>
   );
 }
