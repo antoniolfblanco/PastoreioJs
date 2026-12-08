@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/table";
 import { apagarCompra, definirValorCompraAnimal, definirValorTotalCompra } from "@/lib/actions/compras";
 import { DialogoEditarCompra } from "./dialogo-editar-compra";
-import type { Compra } from "./page";
+import type { AnimalDaCompra, Compra } from "./page";
 
 function formatarData(data: string | null) {
   return data ? new Date(data + "T00:00:00").toLocaleDateString("pt-BR") : "—";
@@ -224,34 +224,14 @@ export function HistoricoCompras({ localId, compras, podeEditar }: Props) {
                       <TableRow className="bg-muted/30 hover:bg-muted/30">
                         <TableCell />
                         <TableCell colSpan={podeEditar ? 6 : 5}>
-                          <div className="flex flex-col gap-1 py-1">
-                            {c.animais.map((a) => (
-                              <div key={a.id} className="flex items-center justify-between gap-2 text-sm">
-                                <span className="text-muted-foreground">
-                                  {a.identificacao} <span className="text-xs">({a.categoria_descricao})</span>
-                                  {a.peso_compra != null && (
-                                    <span className="text-xs"> — {a.peso_compra} kg</span>
-                                  )}
-                                </span>
-                                <div className="flex items-center gap-1">
-                                  <span className="tabular-nums">{formatarReais(a.valor_compra)}</span>
-                                  {podeEditar && (
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="size-6"
-                                      title="Definir valor"
-                                      onClick={() =>
-                                        setDefinindoAnimal({ compraId: c.id, animalId: a.id, nome: a.identificacao })
-                                      }
-                                    >
-                                      <Pencil className="size-3.5" />
-                                    </Button>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
+                          <ResumoCompra
+                            compra={c}
+                            podeEditar={podeEditar}
+                            formatarReais={formatarReais}
+                            onDefinirValor={(a) =>
+                              setDefinindoAnimal({ compraId: c.id, animalId: a.id, nome: a.identificacao })
+                            }
+                          />
                         </TableCell>
                       </TableRow>
                     )}
@@ -289,6 +269,150 @@ export function HistoricoCompras({ localId, compras, podeEditar }: Props) {
         alvo={definindoAnimal}
         onFechar={() => setDefinindoAnimal(null)}
       />
+    </div>
+  );
+}
+
+/** Mini-relatório da compra: uma linha por categoria (cabeças, peso médio,
+ *  valor médio e total); clicar na categoria abre os animais dela. */
+function ResumoCompra({
+  compra,
+  podeEditar,
+  formatarReais,
+  onDefinirValor,
+}: {
+  compra: Compra;
+  podeEditar: boolean;
+  formatarReais: (valor: number | null | undefined) => string;
+  onDefinirValor: (animal: AnimalDaCompra) => void;
+}) {
+  const [abertas, setAbertas] = useState<Set<string>>(new Set());
+
+  const grupos = useMemo(() => {
+    const mapa = new Map<string, { descricao: string; ordem: number; animais: AnimalDaCompra[] }>();
+    for (const a of compra.animais) {
+      const g = mapa.get(a.categoria_descricao) ?? { descricao: a.categoria_descricao, ordem: a.categoria_ordem, animais: [] };
+      g.animais.push(a);
+      mapa.set(a.categoria_descricao, g);
+    }
+    return [...mapa.values()]
+      .sort((a, b) => a.ordem - b.ordem || a.descricao.localeCompare(b.descricao, "pt-BR"))
+      .map((g) => {
+        const valor = g.animais.reduce((s, a) => s + (a.valor_compra ?? 0), 0);
+        const comPeso = g.animais.filter((a) => a.peso_compra != null);
+        const peso = comPeso.reduce((s, a) => s + (a.peso_compra ?? 0), 0);
+        return {
+          ...g,
+          animais: [...g.animais].sort((a, b) => a.identificacao.localeCompare(b.identificacao, "pt-BR", { numeric: true })),
+          valor,
+          pesoMedio: comPeso.length ? peso / comPeso.length : null,
+        };
+      });
+  }, [compra.animais]);
+
+  const totalCabecas = compra.animais.length;
+  const totalValor = grupos.reduce((s, g) => s + g.valor, 0);
+  const comPeso = compra.animais.filter((a) => a.peso_compra != null);
+  const pesoMedioTotal = comPeso.length ? comPeso.reduce((s, a) => s + (a.peso_compra ?? 0), 0) / comPeso.length : null;
+  const kg = (p: number | null) => (p == null ? "—" : `${p.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kg`);
+
+  function alternar(descricao: string) {
+    setAbertas((atual) => {
+      const novo = new Set(atual);
+      if (novo.has(descricao)) novo.delete(descricao);
+      else novo.add(descricao);
+      return novo;
+    });
+  }
+
+  if (totalCabecas === 0) return <p className="py-1 text-sm text-muted-foreground">Nenhum animal nesta compra.</p>;
+
+  return (
+    <div className="overflow-x-auto py-1">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-xs text-muted-foreground">
+            <th className="w-6" />
+            <th className="py-1 text-left font-medium">Categoria</th>
+            <th className="py-1 text-right font-medium">Cabeças</th>
+            <th className="py-1 text-right font-medium">Peso médio</th>
+            <th className="py-1 text-right font-medium">Valor médio</th>
+            <th className="py-1 text-right font-medium">Valor total</th>
+            {podeEditar && <th className="w-8" />}
+          </tr>
+        </thead>
+        <tbody>
+          {grupos.map((g) => {
+            const aberta = abertas.has(g.descricao);
+            return (
+              <Fragment key={g.descricao}>
+                <tr
+                  className="cursor-pointer border-t hover:bg-muted/50"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    alternar(g.descricao);
+                  }}
+                >
+                  <td className="py-1">
+                    {aberta ? (
+                      <ChevronDown className="size-3.5 text-muted-foreground" />
+                    ) : (
+                      <ChevronRight className="size-3.5 text-muted-foreground" />
+                    )}
+                  </td>
+                  <td className="py-1 font-medium">{g.descricao}</td>
+                  <td className="py-1 text-right tabular-nums">{g.animais.length}</td>
+                  <td className="py-1 text-right tabular-nums">{kg(g.pesoMedio)}</td>
+                  <td className="py-1 text-right tabular-nums">{formatarReais(g.valor / g.animais.length)}</td>
+                  <td className="py-1 text-right tabular-nums">{formatarReais(g.valor)}</td>
+                  {podeEditar && <td />}
+                </tr>
+                {aberta &&
+                  g.animais.map((a) => (
+                    <tr key={a.id} className="text-muted-foreground">
+                      <td />
+                      <td className="py-0.5 pl-4" colSpan={2}>
+                        {a.identificacao}
+                      </td>
+                      <td className="py-0.5 text-right tabular-nums">{kg(a.peso_compra)}</td>
+                      <td />
+                      <td className="py-0.5 text-right tabular-nums">{formatarReais(a.valor_compra)}</td>
+                      {podeEditar && (
+                        <td className="text-right">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-6"
+                            title="Definir valor"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDefinirValor(a);
+                            }}
+                          >
+                            <Pencil className="size-3.5" />
+                          </Button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+              </Fragment>
+            );
+          })}
+        </tbody>
+        {grupos.length > 1 && (
+          <tfoot>
+            <tr className="border-t font-medium">
+              <td />
+              <td className="py-1">Total</td>
+              <td className="py-1 text-right tabular-nums">{totalCabecas}</td>
+              <td className="py-1 text-right tabular-nums">{kg(pesoMedioTotal)}</td>
+              <td className="py-1 text-right tabular-nums">{formatarReais(totalValor / totalCabecas)}</td>
+              <td className="py-1 text-right tabular-nums">{formatarReais(totalValor)}</td>
+              {podeEditar && <td />}
+            </tr>
+          </tfoot>
+        )}
+      </table>
     </div>
   );
 }
