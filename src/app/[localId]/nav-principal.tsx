@@ -96,7 +96,8 @@ export function NavPrincipal({
             <SheetHeader>
               <SheetTitle>Menu</SheetTitle>
             </SheetHeader>
-            <nav className="flex flex-col gap-1">
+            {/* Rolável: com todos os atalhos a lista passa da altura da tela. */}
+            <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain px-2 pb-6">
               {itensPrincipais.map((item) => (
                 <Link
                   key={item.href}
