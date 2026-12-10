@@ -24,9 +24,15 @@ export type LinhaMovimentacao = {
   transferenciaEntrada: number;
   transferenciaSaida: number;
   estoqueAtual: number;
-  // Valor de estoque de hoje (só quando o relatório pede valores).
-  valorAtual: number | null;
+  // Só quando o relatório pede valores. Inicial: abertura do ciclo (null em
+  // ciclo encerrado, que não guarda valor por categoria). Atual: rebanho de hoje.
+  inicial: ValorCategoria | null;
+  atual: ValorCategoria | null;
 };
+
+// Valor somado e as cabeças da categoria; o unitário médio é o valor
+// dividido pelas cabeças com valor. semValor = cabeças sem valor lançado.
+export type ValorCategoria = { valor: number; cabecas: number; semValor: number };
 
 // Reconciliação de valor do ciclo (RPC resumo_valores_ciclo), que fecha o
 // relatório de cabeças com dinheiro.
@@ -69,6 +75,42 @@ function ordenarPorGrupo<T extends { grupo_id: string | null }>(itens: T[], orde
 
 type Cliente = Awaited<ReturnType<typeof criarClienteServidor>>;
 
+const SEM_VALOR: ValorCategoria = { valor: 0, cabecas: 0, semValor: 0 };
+
+function somarValor(mapa: Map<string, ValorCategoria>, categoriaId: string, valor: unknown) {
+  const v = mapa.get(categoriaId) ?? { ...SEM_VALOR };
+  v.valor += numero(valor);
+  v.cabecas += 1;
+  if (valor == null) v.semValor += 1;
+  mapa.set(categoriaId, v);
+}
+
+// Valor de abertura do ciclo ativo por categoria: cada animal do estoque
+// inicial guarda a categoria em que abriu o ciclo e o valor (mesmo os que já
+// saíram ou trocaram de categoria depois).
+async function valoresIniciaisPorCategoria(
+  supabase: Cliente,
+  localId: string,
+  especie: Especie,
+): Promise<{ valores: Map<string, ValorCategoria> } | { error: string }> {
+  const valores = new Map<string, ValorCategoria>();
+  const tamanho = 1000;
+  for (let inicio = 0; ; inicio += tamanho) {
+    const { data, error } = await supabase
+      .from("animais")
+      .select("id, categoria_estoque_inicial_id, valor")
+      .eq("local_id", localId)
+      .eq("especie", especie)
+      .not("categoria_estoque_inicial_id", "is", null)
+      .order("id")
+      .range(inicio, inicio + tamanho - 1);
+    if (error) return { error: "Não foi possível carregar os valores iniciais: " + error.message };
+    for (const a of data ?? []) somarValor(valores, a.categoria_estoque_inicial_id, a.valor);
+    if ((data ?? []).length < tamanho) break;
+  }
+  return { valores };
+}
+
 // Valor de estoque atual (valor_atual, ou valor) somado por categoria, do
 // rebanho próprio e ativo de hoje. Paginado: o PostgREST devolve no máximo
 // 1000 linhas por chamada.
@@ -77,8 +119,8 @@ async function valoresPorCategoria(
   localId: string,
   especies: Especie[],
   areaIds: string[] | null,
-): Promise<Map<string, number> | { error: string }> {
-  const valores = new Map<string, number>();
+): Promise<{ valores: Map<string, ValorCategoria> } | { error: string }> {
+  const valores = new Map<string, ValorCategoria>();
   const tamanho = 1000;
   for (let inicio = 0; ; inicio += tamanho) {
     let consulta = supabase
@@ -89,12 +131,10 @@ async function valoresPorCategoria(
     if (areaIds) consulta = consulta.in("area_id", areaIds);
     const { data, error } = await consulta.order("id").range(inicio, inicio + tamanho - 1);
     if (error) return { error: "Não foi possível carregar os valores: " + error.message };
-    for (const a of data ?? []) {
-      valores.set(a.categoria_id, (valores.get(a.categoria_id) ?? 0) + numero(a.valor_atual ?? a.valor));
-    }
+    for (const a of data ?? []) somarValor(valores, a.categoria_id, a.valor_atual ?? a.valor);
     if ((data ?? []).length < tamanho) break;
   }
-  return valores;
+  return { valores };
 }
 
 export async function buscarResumoMovimentacoes(
@@ -110,7 +150,7 @@ export async function buscarResumoMovimentacoes(
 
   const { data: ciclo, error: erroCiclo } = await supabase
     .from("ciclos")
-    .select("id, nome, data_inicio, data_fim")
+    .select("id, nome, data_inicio, data_fim, ativo")
     .eq("id", cicloId)
     .eq("local_id", localId)
     .maybeSingle();
@@ -126,11 +166,17 @@ export async function buscarResumoMovimentacoes(
 
   const resultado: ResumoEspecie[] = [];
   for (const especie of especies) {
-    let valorPorCategoria: Map<string, number> | null = null;
+    let atuais: Map<string, ValorCategoria> | null = null;
+    let iniciais: Map<string, ValorCategoria> | null = null;
     if (mostrarValores) {
-      const v = await valoresPorCategoria(supabase, localId, [especie], null);
-      if ("error" in v) return v;
-      valorPorCategoria = v;
+      const [a, i] = await Promise.all([
+        valoresPorCategoria(supabase, localId, [especie], null),
+        ciclo.ativo ? valoresIniciaisPorCategoria(supabase, localId, especie) : null,
+      ]);
+      if ("error" in a) return a;
+      if (i && "error" in i) return i;
+      atuais = a.valores;
+      iniciais = i?.valores ?? null;
     }
     const [categorias, grupos, movimentos, valores] = await Promise.all([
       supabase
@@ -204,8 +250,9 @@ export async function buscarResumoMovimentacoes(
         l.acertoContagem !== 0 ||
         l.transferenciaEntrada !== 0 ||
         l.transferenciaSaida !== 0;
-      const valorAtual = valorPorCategoria ? (valorPorCategoria.get(c.id) ?? 0) : null;
-      if (mostrarVazias || temAlgo || (valorAtual ?? 0) !== 0) linhas.push({ ...l, estoqueAtual, valorAtual });
+      const inicial = iniciais ? (iniciais.get(c.id) ?? SEM_VALOR) : null;
+      const atual = atuais ? (atuais.get(c.id) ?? SEM_VALOR) : null;
+      if (mostrarVazias || temAlgo || (atual?.valor ?? 0) !== 0) linhas.push({ ...l, estoqueAtual, inicial, atual });
     }
 
     const v = (valores.data ?? null) as Record<string, unknown> | null;
@@ -338,11 +385,11 @@ export async function buscarLotacaoAreas(
     }
   }
 
-  let valorPorCategoria: Map<string, number> | null = null;
+  let valorPorCategoria: Map<string, ValorCategoria> | null = null;
   if (mostrarValores) {
     const v = await valoresPorCategoria(supabase, localId, especies, areaIds);
     if ("error" in v) return v;
-    valorPorCategoria = v;
+    valorPorCategoria = v.valores;
   }
 
   const totais: TotalCategoriaLotacao[] = categoriasOrdenadas
@@ -351,7 +398,7 @@ export async function buscarLotacaoAreas(
       categoria: c.descricao as string,
       grupo: (c.grupo_id && nomeGrupoCat.get(c.grupo_id)) || null,
       total: qtdPorCategoria.get(c.id)!,
-      valor: valorPorCategoria ? (valorPorCategoria.get(c.id) ?? 0) : null,
+      valor: valorPorCategoria ? (valorPorCategoria.get(c.id)?.valor ?? 0) : null,
     }));
 
   return { areas: resultado, totais };

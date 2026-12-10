@@ -61,15 +61,37 @@ const colunasMov: { rotulo: string; valor: (l: LinhaMovimentacao) => number; sin
   { rotulo: "Est. Atual", valor: (l) => l.estoqueAtual },
 ];
 
-function somas(linhas: LinhaMovimentacao[]) {
-  return colunasMov.map((c) => {
-    const s = linhas.reduce((t, l) => t + c.valor(l), 0);
-    return c.sinal ? comSinal(s) : String(s);
+// Número sem o símbolo (a moeda vai escrita acima da tabela, que tem muitas
+// colunas).
+function semSimbolo(v: number) {
+  return v.toLocaleString(moedaAtual() === "USD" ? "en-US" : "pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   });
 }
 
-function somaValor(linhas: LinhaMovimentacao[]) {
-  return reais(linhas.reduce((t, l) => t + (l.valorAtual ?? 0), 0));
+// Unitário médio e total de uma ou mais categorias. A média é só entre os
+// animais com valor lançado — os sem valor não puxam pra baixo.
+function unitarioETotal(linhas: LinhaMovimentacao[], campo: "inicial" | "atual") {
+  const valor = linhas.reduce((t, l) => t + (l[campo]?.valor ?? 0), 0);
+  const cabecas = linhas.reduce((t, l) => t + (l[campo] ? l[campo].cabecas - l[campo].semValor : 0), 0);
+  return valor === 0 || cabecas === 0 ? ["-", "-"] : [semSimbolo(valor / cabecas), semSimbolo(valor)];
+}
+
+// Células de uma linha (uma categoria, um grupo ou o total): as cabeças e,
+// com valores, o unitário e o total ao lado do estoque inicial e do atual.
+function celulasMov(linhas: LinhaMovimentacao[], mostrarValores: boolean) {
+  const cabecas = colunasMov.map((c) => {
+    const s = linhas.reduce((t, l) => t + c.valor(l), 0);
+    return c.sinal ? comSinal(s) : String(s);
+  });
+  if (!mostrarValores) return cabecas;
+  return [
+    cabecas[0],
+    ...unitarioETotal(linhas, "inicial"),
+    ...cabecas.slice(1),
+    ...unitarioETotal(linhas, "atual"),
+  ];
 }
 
 export async function gerarPdfMovimentacoes(
@@ -83,37 +105,42 @@ export async function gerarPdfMovimentacoes(
   pdf.titulo(`${localNome} - Resumo de Movimentações em ${dataBr(dataFim)}. Ciclo ${cicloNome}`);
   // O valor por categoria é o de hoje; numa data passada, avisa.
   const valorDeHoje = dataFim < hojeIso();
+  const rotulos = colunasMov.map((c) => c.rotulo);
+  const cabecalho = mostrarValores
+    ? [
+        "Categoria",
+        rotulos[0],
+        "Unit. Inicial",
+        "Valor Inicial",
+        ...rotulos.slice(1),
+        valorDeHoje ? "Unit. (hoje)" : "Unit. Atual",
+        valorDeHoje ? "Valor (hoje)" : "Valor Atual",
+      ]
+    : ["Categoria", ...rotulos];
 
   for (const e of especies) {
     pdf.secao(rotulosEspecie[e.especie]);
-    const extra = (itens: LinhaMovimentacao[]) => (mostrarValores ? [somaValor(itens)] : []);
+    if (mostrarValores) {
+      pdf.texto(`Valores em ${simboloMoeda(moedaAtual())}. Unitário = média por cabeça.`, { tamanho: 7 });
+    }
     const linhas: LinhaPdf[] = [];
     for (const [grupo, itens] of porGrupo(e.linhas)) {
-      if (grupo) linhas.push({ celulas: [grupo, ...somas(itens), ...extra(itens)], estilo: "grupo" });
+      if (grupo) linhas.push({ celulas: [grupo, ...celulasMov(itens, mostrarValores)], estilo: "grupo" });
       for (const l of itens) {
-        linhas.push([
-          grupo ? `   ${l.categoria}` : l.categoria,
-          ...colunasMov.map((c) => (c.sinal ? comSinal(c.valor(l)) : String(c.valor(l)))),
-          ...(mostrarValores ? [reais(l.valorAtual ?? 0)] : []),
-        ]);
+        linhas.push([grupo ? `   ${l.categoria}` : l.categoria, ...celulasMov([l], mostrarValores)]);
       }
     }
     pdf.tabela({
-      cabecalho: [
-        "Categoria",
-        ...colunasMov.map((c) => c.rotulo),
-        ...(mostrarValores ? [valorDeHoje ? "Valor (hoje)" : "Valor atual"] : []),
-      ],
+      cabecalho,
       linhas,
-      rodape: [["Total", ...somas(e.linhas), ...extra(e.linhas)]],
+      rodape: [["Total", ...celulasMov(e.linhas, mostrarValores)]],
       larguras: mostrarValores
-        ? [2.6, 1.1, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 1.1, 1.9]
+        ? [104, 34, 43, 56, 36, 36, 34, 34, 34, 34, 34, 34, 39, 34, 34, 34, 43, 56]
         : [2.8, 1.2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.2],
-      direita: [...colunasMov.map((_, i) => i + 1), ...(mostrarValores ? [colunasMov.length + 1] : [])],
+      direita: cabecalho.slice(1).map((_, i) => i + 1),
+      ...(mostrarValores ? { tamanhoFonte: 7, folgaLateral: 2 } : {}),
     });
-    if (mostrarValores && valorDeHoje) {
-      pdf.texto("Valor por categoria do rebanho de hoje (a data do relatório é anterior).", { tamanho: 7 });
-    }
+    if (mostrarValores) avisosValores(pdf, e, valorDeHoje);
     if (mostrarValores && e.valores && temMovimentoValor(e.valores)) {
       pdf.espaco(6);
       blocoValores(pdf, e.valores);
@@ -122,6 +149,31 @@ export async function gerarPdfMovimentacoes(
   }
 
   pdf.salvar(`Resumo de Movimentações - ${localNome} - ${dataFim}.pdf`);
+}
+
+function avisosValores(pdf: RelatorioPdf, e: ResumoEspecie, valorDeHoje: boolean) {
+  if (valorDeHoje) {
+    pdf.texto("Valor por categoria do rebanho de hoje (a data do relatório é anterior).", { tamanho: 7 });
+  }
+  const semValor = (campo: "inicial" | "atual") => e.linhas.reduce((t, l) => t + (l[campo]?.semValor ?? 0), 0);
+  const faltando = [
+    semValor("inicial") > 0 ? `${semValor("inicial")} no estoque inicial` : null,
+    semValor("atual") > 0 ? `${semValor("atual")} no rebanho de hoje` : null,
+  ].filter(Boolean);
+  if (faltando.length) {
+    pdf.texto(`Animais sem valor lançado (fora da média e do valor total): ${faltando.join(" e ")}.`, { tamanho: 7 });
+  }
+  if (e.linhas.some((l) => l.inicial === null)) {
+    pdf.texto("Ciclo encerrado: o valor inicial por categoria não fica guardado.", { tamanho: 7 });
+  } else if (e.valores) {
+    const soma = e.linhas.reduce((t, l) => t + (l.inicial?.valor ?? 0), 0);
+    if (Math.abs(soma - e.valores.valorInicial) >= 0.01) {
+      pdf.texto(
+        `A soma do valor inicial por categoria difere do valor de abertura do ciclo em ${reais(soma - e.valores.valorInicial)}.`,
+        { tamanho: 7, cor: COR_VERMELHO },
+      );
+    }
+  }
 }
 
 function temMovimentoValor(v: ValoresCiclo) {

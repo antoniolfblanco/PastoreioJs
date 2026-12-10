@@ -41,6 +41,8 @@ export type OpcoesTabela = {
   x?: number;
   largura?: number;
   tamanhoFonte?: number;
+  // Folga lateral das células (menor em tabelas com muitas colunas).
+  folgaLateral?: number;
 };
 
 type AutoTable = (doc: jsPDF, opcoes: Record<string, unknown>) => void;
@@ -156,7 +158,7 @@ export class RelatorioPdf {
       styles: {
         font: "helvetica",
         fontSize: opcoes.tamanhoFonte ?? 8.5,
-        cellPadding: { top: 4, bottom: 4, left: 3, right: 3 },
+        cellPadding: { top: 4, bottom: 4, left: opcoes.folgaLateral ?? 3, right: opcoes.folgaLateral ?? 3 },
         textColor: [0, 0, 0],
         overflow: "linebreak",
       },
