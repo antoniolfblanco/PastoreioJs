@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Plus, X, ChevronDown, ChevronRight, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -71,10 +71,10 @@ export function PainelLancamento<D>({
     setDados((atual) => ({ ...atual, ...mudanca }));
   }
 
-  function trocarEspecie(nova: Especie) {
+  const trocarEspecie = useCallback((nova: Especie) => {
     setEspecie(nova);
     setMarcados(new Set());
-  }
+  }, []);
 
   function adicionar() {
     if (qtdMarcados === 0) return;

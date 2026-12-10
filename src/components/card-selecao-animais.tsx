@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Beef } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,10 +38,54 @@ export function identificacaoAnimal(a: { nome: string | null; brinco: string | n
   return [a.brinco, a.tatuagem, a.nome].filter(Boolean).join(" • ") || "Sem identificação";
 }
 
+// Linha memorizada: com milhares de animais, redesenhar a tabela inteira a
+// cada tecla ou marcação trava a tela. Só muda a linha cujo estado mudou.
+const LinhaAnimal = memo(function LinhaAnimal({
+  animal: a,
+  marcado,
+  seloIndisponivel,
+  onAlternar,
+}: {
+  animal: AnimalSelecionavel;
+  marcado: boolean;
+  // null = disponível.
+  seloIndisponivel: string | null;
+  onAlternar: (id: string) => void;
+}) {
+  const indisponivel = seloIndisponivel !== null;
+  return (
+    <TableRow
+      className={cn(indisponivel ? "opacity-50" : "cursor-pointer")}
+      onClick={() => !indisponivel && onAlternar(a.id)}
+    >
+      <TableCell onClick={(e) => e.stopPropagation()}>
+        <Checkbox
+          checked={marcado || indisponivel}
+          disabled={indisponivel}
+          onCheckedChange={() => onAlternar(a.id)}
+        />
+      </TableCell>
+      <TableCell className="font-medium">
+        {identificacaoAnimal(a)}
+        {indisponivel && (
+          <Badge variant="outline" className="ml-2">
+            {seloIndisponivel}
+          </Badge>
+        )}
+      </TableCell>
+      <TableCell>{a.categoria_descricao}</TableCell>
+      <TableCell>{a.area_nome}</TableCell>
+      <TableCell>{rotulosSexo[a.sexo] ?? a.sexo}</TableCell>
+    </TableRow>
+  );
+});
+
 // Card de seleção de animais das rotinas em três colunas (Nova venda, Nova
 // morte...): espécie, busca, filtros e a tabela com checkbox. Os animais que
 // já foram pra lista da direita ficam esmaecidos e travados aqui.
-export function CardSelecaoAnimais({
+// Memorizado: quem usa deve passar onTrocarEspecie estável (useCallback), senão
+// digitar em qualquer campo da tela recalcula o card.
+export const CardSelecaoAnimais = memo(function CardSelecaoAnimais({
   animais,
   especie,
   onTrocarEspecie,
@@ -102,12 +146,19 @@ export function CardSelecaoAnimais({
   const todosFiltradosMarcados =
     disponiveisFiltrados.length > 0 && disponiveisFiltrados.every((a) => marcados.has(a.id));
 
-  function alternar(id: string) {
-    const novo = new Set(marcados);
+  // Lê a marcação atual pela ref pra função não mudar a cada marcação (senão
+  // todas as linhas memorizadas seriam redesenhadas).
+  const marcacaoRef = useRef({ marcados, onMarcadosChange });
+  useLayoutEffect(() => {
+    marcacaoRef.current = { marcados, onMarcadosChange };
+  }, [marcados, onMarcadosChange]);
+  const alternar = useCallback((id: string) => {
+    const atual = marcacaoRef.current;
+    const novo = new Set(atual.marcados);
     if (novo.has(id)) novo.delete(id);
     else novo.add(id);
-    onMarcadosChange(novo);
-  }
+    atual.onMarcadosChange(novo);
+  }, []);
 
   function alternarTodosFiltrados() {
     const novo = new Set(marcados);
@@ -250,35 +301,21 @@ export function CardSelecaoAnimais({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtrados.map((a) => {
-                  const indisponivel = idsIndisponiveis.has(a.id);
-                  return (
-                    <TableRow
-                      key={a.id}
-                      className={cn(indisponivel ? "opacity-50" : "cursor-pointer")}
-                      onClick={() => !indisponivel && alternar(a.id)}
-                    >
-                      <TableCell onClick={(e) => e.stopPropagation()}>
-                        <Checkbox
-                          checked={marcados.has(a.id) || indisponivel}
-                          disabled={indisponivel}
-                          onCheckedChange={() => alternar(a.id)}
-                        />
-                      </TableCell>
-                      <TableCell className="font-medium">
-                        {identificacaoAnimal(a)}
-                        {indisponivel && (
-                          <Badge variant="outline" className="ml-2">
-                            {typeof rotuloIndisponivel === "function" ? rotuloIndisponivel(a.id) : rotuloIndisponivel}
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell>{a.categoria_descricao}</TableCell>
-                      <TableCell>{a.area_nome}</TableCell>
-                      <TableCell>{rotulosSexo[a.sexo] ?? a.sexo}</TableCell>
-                    </TableRow>
-                  );
-                })}
+                {filtrados.map((a) => (
+                  <LinhaAnimal
+                    key={a.id}
+                    animal={a}
+                    marcado={marcados.has(a.id)}
+                    seloIndisponivel={
+                      !idsIndisponiveis.has(a.id)
+                        ? null
+                        : typeof rotuloIndisponivel === "function"
+                          ? rotuloIndisponivel(a.id)
+                          : rotuloIndisponivel
+                    }
+                    onAlternar={alternar}
+                  />
+                ))}
               </TableBody>
             </Table>
           </div>
@@ -286,4 +323,4 @@ export function CardSelecaoAnimais({
       </CardContent>
     </Card>
   );
-}
+});

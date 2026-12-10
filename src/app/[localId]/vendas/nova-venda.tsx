@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
 import { useMoeda } from "@/components/moeda";
 import { toast } from "sonner";
 import { Plus, X, ChevronDown, ChevronRight, ArrowRight, TriangleAlert } from "lucide-react";
@@ -88,10 +88,10 @@ export function NovaVenda({ localId, animais }: { localId: string; animais: Anim
 
   const idsNaVenda = useMemo(() => new Set(itens.flatMap((i) => i.animais.map((a) => a.id))), [itens]);
 
-  function trocarEspecie(nova: Especie) {
+  const trocarEspecie = useCallback((nova: Especie) => {
     setEspecie(nova);
     setMarcados(new Set());
-  }
+  }, []);
 
   const qtdMarcados = marcados.size;
   const rotuloPeso =

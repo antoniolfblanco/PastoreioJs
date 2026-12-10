@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
 import { useMoeda } from "@/components/moeda";
 import { toast } from "sonner";
 import { Plus, X, ChevronDown, ChevronRight, ArrowRight } from "lucide-react";
@@ -60,10 +60,10 @@ export function NovaRevalorizacao({ localId, animais }: { localId: string; anima
     return { antes, depois, animais: animaisNaLista };
   }, [lotes]);
 
-  function trocarEspecie(nova: Especie) {
+  const trocarEspecie = useCallback((nova: Especie) => {
     setEspecie(nova);
     setMarcados(new Set());
-  }
+  }, []);
 
   function adicionar() {
     if (selecionados.length === 0) return;

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Plus, X, ChevronDown, ChevronRight, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -84,10 +84,10 @@ export function NovaMovimentacao({
     [animais, destinoId, especie],
   );
 
-  function trocarEspecie(nova: Especie) {
+  const trocarEspecie = useCallback((nova: Especie) => {
     setEspecie(nova);
     setMarcados(new Set());
-  }
+  }, []);
 
   function adicionar() {
     setErroForm(undefined);
