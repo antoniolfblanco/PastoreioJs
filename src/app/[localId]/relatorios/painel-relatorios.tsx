@@ -76,6 +76,7 @@ function RelatorioMovimentacoes({
   const [especies, setEspecies] = useState<Set<Especie>>(new Set(["bovino"]));
   const [mostrarVazias, setMostrarVazias] = useState(false);
   const [mostrarValores, setMostrarValores] = useState(false);
+  const [mostrarResultados, setMostrarResultados] = useState(false);
   const [gerando, setGerando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -91,9 +92,18 @@ function RelatorioMovimentacoes({
     setGerando(true);
     setErro(null);
     try {
-      const r = await buscarResumoMovimentacoes(localId, ciclo.id, data, ordenadas(especies), mostrarVazias, mostrarValores);
+      const resultados = mostrarValores && mostrarResultados;
+      const r = await buscarResumoMovimentacoes(
+        localId,
+        ciclo.id,
+        data,
+        ordenadas(especies),
+        mostrarVazias,
+        mostrarValores,
+        resultados,
+      );
       if ("error" in r) return setErro(r.error);
-      await gerarPdfMovimentacoes(localNome, r.cicloNome, data, r.especies, mostrarValores, r.cicloFim);
+      await gerarPdfMovimentacoes(localNome, r.cicloNome, data, r.especies, mostrarValores, r.cicloFim, resultados);
     } catch (e) {
       setErro(erroDe(e));
     } finally {
@@ -156,6 +166,17 @@ function RelatorioMovimentacoes({
           <Checkbox id="mov-valores" checked={mostrarValores} onCheckedChange={(v) => setMostrarValores(v === true)} />
           <Label htmlFor="mov-valores">Mostrar valores</Label>
         </div>
+        {/* Resultado depende dos valores: só aparece com eles marcados. */}
+        {mostrarValores && (
+          <div className="flex items-center gap-2 pl-6">
+            <Checkbox
+              id="mov-resultados"
+              checked={mostrarResultados}
+              onCheckedChange={(v) => setMostrarResultados(v === true)}
+            />
+            <Label htmlFor="mov-resultados">Mostrar resultado sobre o que saiu</Label>
+          </div>
+        )}
         {podeEditar && <BotaoGrupos localId={localId} tipo="categoria" className="self-start" />}
         {erro && <p className="text-sm text-destructive">{erro}</p>}
         <Button disabled={gerando || !ciclo || especies.size === 0 || !data} onClick={gerar}>

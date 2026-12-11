@@ -29,6 +29,41 @@ export type LinhaMovimentacao = {
   // fechamento quando o ciclo já foi encerrado.
   inicial: ValorCategoria | null;
   atual: ValorCategoria | null;
+  // Só quando o relatório pede resultados: o que saiu da categoria no período,
+  // pelo valor de estoque, e o recebido nas vendas.
+  resultado: ResultadoSaidas | null;
+};
+
+// Vendas: estoque e recebido só dos animais com preço (definitivo, ou o
+// previsto quando ainda não há definitivo — vendaPrevistos conta esses);
+// vendaSemPreco ficam fora do resultado. Mortes, consumo e furto saem pelo
+// valor de estoque.
+export type ResultadoSaidas = {
+  vendaCabecas: number;
+  vendaEstoque: number;
+  vendaRecebido: number;
+  vendaPrevistos: number;
+  vendaSemPreco: number;
+  morteCabecas: number;
+  morteValor: number;
+  consumoCabecas: number;
+  consumoValor: number;
+  furtoCabecas: number;
+  furtoValor: number;
+};
+
+const RESULTADO_VAZIO: ResultadoSaidas = {
+  vendaCabecas: 0,
+  vendaEstoque: 0,
+  vendaRecebido: 0,
+  vendaPrevistos: 0,
+  vendaSemPreco: 0,
+  morteCabecas: 0,
+  morteValor: 0,
+  consumoCabecas: 0,
+  consumoValor: 0,
+  furtoCabecas: 0,
+  furtoValor: 0,
 };
 
 // Valor somado e as cabeças da categoria; o unitário médio é o valor
@@ -132,6 +167,160 @@ async function valoresPorCategoria(
   return { valores };
 }
 
+type AnimalSaida = {
+  id: string;
+  categoria_id: string;
+  valor: number | null;
+  valor_venda_previsto?: number | null;
+  valor_venda_definitivo?: number | null;
+};
+
+// Lê todas as páginas (o PostgREST devolve no máximo 1000 linhas).
+async function todasPaginas<T>(
+  consulta: (de: number, ate: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<T[] | { error: string }> {
+  const todos: T[] = [];
+  for (let inicio = 0; ; inicio += 1000) {
+    const { data, error } = await consulta(inicio, inicio + 999);
+    if (error) return { error: error.message };
+    todos.push(...(data ?? []));
+    if ((data ?? []).length < 1000) return todos;
+  }
+}
+
+// Animais que saíram por um evento com data (venda, furto) no período.
+async function animaisDosEventos(
+  supabase: Cliente,
+  tabela: "vendas" | "roubos_furtos",
+  coluna: "venda_id" | "furto_id",
+  localId: string,
+  especie: Especie,
+  de: string,
+  ate: string,
+): Promise<AnimalSaida[] | { error: string }> {
+  const { data: eventos, error } = await supabase
+    .from(tabela)
+    .select("id")
+    .eq("local_id", localId)
+    .gte("data", de)
+    .lte("data", ate);
+  if (error) return { error: error.message };
+  const ids = (eventos ?? []).map((e) => e.id as string);
+  const animais: AnimalSaida[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const bloco = ids.slice(i, i + 100);
+    const r = await todasPaginas<AnimalSaida>((d, a) =>
+      supabase
+        .from("animais")
+        .select("id, categoria_id, valor, valor_venda_previsto, valor_venda_definitivo")
+        .in(coluna, bloco)
+        .eq("especie", especie)
+        .order("id")
+        .range(d, a),
+    );
+    if ("error" in r) return r;
+    animais.push(...r);
+  }
+  return animais;
+}
+
+// Animais com ocorrência (morte, consumo) não desfeita no período.
+async function animaisDasOcorrencias(
+  supabase: Cliente,
+  tabela: "ocorrencias_morte" | "ocorrencias_consumo",
+  localId: string,
+  especie: Especie,
+  de: string,
+  ate: string,
+): Promise<AnimalSaida[] | { error: string }> {
+  const r = await todasPaginas<{ animais: AnimalSaida | AnimalSaida[] | null }>((d, a) =>
+    supabase
+      .from(tabela)
+      .select("id, animais!inner(id, categoria_id, valor)")
+      .eq("local_id", localId)
+      .eq("especie", especie)
+      .eq("desfeita", false)
+      .gte("data", de)
+      .lte("data", ate)
+      .order("id")
+      .range(d, a),
+  );
+  if ("error" in r) return r;
+  return r.flatMap((o) => (Array.isArray(o.animais) ? o.animais : o.animais ? [o.animais] : []));
+}
+
+// Resultado das saídas por categoria (a atual do animal, como na contagem de
+// saídas). Valor de estoque: o da abertura do ciclo pra quem abriu o ciclo,
+// o de entrada pra quem entrou nele — mesma base do resumo de valores.
+async function resultadoSaidasPorCategoria(
+  supabase: Cliente,
+  localId: string,
+  cicloId: string,
+  especie: Especie,
+  de: string,
+  ate: string,
+): Promise<{ resultados: Map<string, ResultadoSaidas> } | { error: string }> {
+  const [vendidos, furtados, mortos, consumidos] = await Promise.all([
+    animaisDosEventos(supabase, "vendas", "venda_id", localId, especie, de, ate),
+    animaisDosEventos(supabase, "roubos_furtos", "furto_id", localId, especie, de, ate),
+    animaisDasOcorrencias(supabase, "ocorrencias_morte", localId, especie, de, ate),
+    animaisDasOcorrencias(supabase, "ocorrencias_consumo", localId, especie, de, ate),
+  ]);
+  for (const r of [vendidos, furtados, mortos, consumidos]) {
+    if ("error" in r) return { error: "Não foi possível carregar as saídas: " + r.error };
+  }
+  const listas = [vendidos, furtados, mortos, consumidos] as AnimalSaida[][];
+
+  const ids = [...new Set(listas.flat().map((a) => a.id))];
+  const abertura = new Map<string, number | null>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabase
+      .from("ciclo_animal_valor")
+      .select("animal_id, valor_inicial")
+      .eq("ciclo_id", cicloId)
+      .eq("no_inicio", true)
+      .in("animal_id", ids.slice(i, i + 100));
+    if (error) return { error: "Não foi possível carregar os valores do ciclo: " + error.message };
+    for (const s of data ?? []) abertura.set(s.animal_id as string, s.valor_inicial == null ? null : Number(s.valor_inicial));
+  }
+  const estoque = (a: AnimalSaida) => numero(abertura.has(a.id) ? abertura.get(a.id) : a.valor);
+
+  const resultados = new Map<string, ResultadoSaidas>();
+  const de_ = (categoriaId: string) => {
+    let r = resultados.get(categoriaId);
+    if (!r) resultados.set(categoriaId, (r = { ...RESULTADO_VAZIO }));
+    return r;
+  };
+  for (const a of vendidos as AnimalSaida[]) {
+    const r = de_(a.categoria_id);
+    r.vendaCabecas++;
+    const recebido = a.valor_venda_definitivo ?? a.valor_venda_previsto;
+    if (recebido == null) {
+      r.vendaSemPreco++;
+      continue;
+    }
+    if (a.valor_venda_definitivo == null) r.vendaPrevistos++;
+    r.vendaRecebido += numero(recebido);
+    r.vendaEstoque += estoque(a);
+  }
+  for (const a of mortos as AnimalSaida[]) {
+    const r = de_(a.categoria_id);
+    r.morteCabecas++;
+    r.morteValor += estoque(a);
+  }
+  for (const a of consumidos as AnimalSaida[]) {
+    const r = de_(a.categoria_id);
+    r.consumoCabecas++;
+    r.consumoValor += estoque(a);
+  }
+  for (const a of furtados as AnimalSaida[]) {
+    const r = de_(a.categoria_id);
+    r.furtoCabecas++;
+    r.furtoValor += estoque(a);
+  }
+  return { resultados };
+}
+
 export async function buscarResumoMovimentacoes(
   localId: string,
   cicloId: string,
@@ -139,6 +328,7 @@ export async function buscarResumoMovimentacoes(
   especies: Especie[],
   mostrarVazias: boolean,
   mostrarValores = false,
+  mostrarResultados = false,
 ): Promise<{ especies: ResumoEspecie[]; cicloNome: string; cicloFim: string | null } | { error: string }> {
   if (especies.length === 0) return { error: "Escolha ao menos uma espécie." };
   const supabase = await criarClienteServidor();
@@ -173,6 +363,12 @@ export async function buscarResumoMovimentacoes(
       if ("error" in g) return g;
       atuais = a ? a.valores : (g.fim ?? new Map());
       iniciais = g.inicio ?? new Map();
+    }
+    let resultados: Map<string, ResultadoSaidas> | null = null;
+    if (mostrarValores && mostrarResultados) {
+      const r = await resultadoSaidasPorCategoria(supabase, localId, cicloId, especie, ciclo.data_inicio, dataFim);
+      if ("error" in r) return r;
+      resultados = r.resultados;
     }
     const [categorias, grupos, movimentos, valores] = await Promise.all([
       supabase
@@ -248,7 +444,9 @@ export async function buscarResumoMovimentacoes(
         l.transferenciaSaida !== 0;
       const inicial = iniciais ? (iniciais.get(c.id) ?? SEM_VALOR) : null;
       const atual = atuais ? (atuais.get(c.id) ?? SEM_VALOR) : null;
-      if (mostrarVazias || temAlgo || (atual?.valor ?? 0) !== 0) linhas.push({ ...l, estoqueAtual, inicial, atual });
+      const resultadoCategoria = resultados ? (resultados.get(c.id) ?? null) : null;
+      if (mostrarVazias || temAlgo || (atual?.valor ?? 0) !== 0)
+        linhas.push({ ...l, estoqueAtual, inicial, atual, resultado: resultadoCategoria });
     }
 
     const v = (valores.data ?? null) as Record<string, unknown> | null;

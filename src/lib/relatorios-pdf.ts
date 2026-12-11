@@ -7,6 +7,7 @@ import type {
   LinhaMovimentacao,
   LinhaVendaRelatorio,
   LotacaoArea,
+  ResultadoSaidas,
   ResumoEspecie,
   TotalCategoriaLotacao,
   ValoresCiclo,
@@ -102,6 +103,7 @@ export async function gerarPdfMovimentacoes(
   especies: ResumoEspecie[],
   mostrarValores = false,
   cicloFim: string | null = null,
+  mostrarResultados = false,
 ) {
   const pdf = await RelatorioPdf.criar("paisagem");
   pdf.titulo(`${localNome} - Resumo de Movimentações em ${dataBr(dataFim)}. Ciclo ${cicloNome}`);
@@ -148,6 +150,10 @@ export async function gerarPdfMovimentacoes(
       pdf.espaco(6);
       blocoValores(pdf, e.valores);
     }
+    if (mostrarValores && mostrarResultados) {
+      pdf.espaco(6);
+      blocoResultado(pdf, e);
+    }
     pdf.espaco(12);
   }
 
@@ -187,7 +193,7 @@ function temMovimentoValor(v: ValoresCiclo) {
 }
 
 // Reconciliação de valor embaixo da tabela de cabeças: tudo que muda o
-// estoque fica dentro da conta; o lucro fica fora (mede resultado).
+// estoque fica dentro da conta; o resultado das saídas é outro bloco.
 function blocoValores(pdf: RelatorioPdf, v: ValoresCiclo) {
   const largura = 300;
   pdf.secao("Movimentação de valores", 10);
@@ -205,19 +211,101 @@ function blocoValores(pdf: RelatorioPdf, v: ValoresCiclo) {
   pdf.tabela({ linhas, larguras: [2.4, 1], direita: [1], largura, tamanhoFonte: 9 });
   pdf.texto(`Saldo (final - inicial): ${reais(v.saldo)}`, { negrito: true, cor: v.saldo < 0 ? COR_VERMELHO : COR_VERDE });
 
-  pdf.espaco(6);
-  pdf.secao("Resultado sobre o que saiu", 10);
-  const resultado: LinhaPdf[] = [
-    ["Vendas - recebido", reais(v.vendasValorRecebido)],
-    ["Vendas - valor de estoque", reais(v.vendasValorEstoque)],
-    // Sem preço lançado não há lucro a calcular.
-    { celulas: ["Lucro sobre vendas", v.lucroVendas == null ? "sem preço lançado" : reais(v.lucroVendas)], estilo: "grupo" },
-  ];
-  if (v.lucroTransferencias !== 0) resultado.push(["Lucro sobre transferências", reais(v.lucroTransferencias)]);
-  pdf.tabela({ linhas: resultado, larguras: [2.4, 1], direita: [1], largura, tamanhoFonte: 9 });
-  if (v.vendasSemPreco > 0) pdf.texto(`${v.vendasSemPreco} venda(s) ainda sem preço lançado.`, { tamanho: 8 });
   if (Math.abs(v.diferencaNaoExplicada) >= 0.01)
     pdf.texto(`Diferença não explicada: ${reais(v.diferencaNaoExplicada)}`, { tamanho: 8, cor: COR_VERMELHO });
+}
+
+// Soma o resultado de várias categorias (grupo ou total).
+function somarResultados(itens: (ResultadoSaidas | null)[]): ResultadoSaidas | null {
+  let soma: ResultadoSaidas | null = null;
+  for (const r of itens) {
+    if (!r) continue;
+    if (!soma) soma = { ...r };
+    else for (const k of Object.keys(r) as (keyof ResultadoSaidas)[]) soma[k] += r[k];
+  }
+  return soma;
+}
+
+// Resultado = vendas (recebido - estoque) - estoque que saiu sem receita.
+function resultadoLiquido(r: ResultadoSaidas) {
+  return r.vendaRecebido - r.vendaEstoque - r.morteValor - r.consumoValor - r.furtoValor;
+}
+
+function celulasResultado(r: ResultadoSaidas | null) {
+  if (!r) return Array(11).fill("-");
+  const num = (v: number) => (v === 0 ? "-" : semSimbolo(v));
+  const vendas = r.vendaRecebido - r.vendaEstoque;
+  return [
+    String(r.vendaCabecas),
+    num(r.vendaEstoque),
+    num(r.vendaRecebido) + (r.vendaPrevistos ? "*" : ""),
+    num(vendas),
+    String(r.morteCabecas),
+    num(r.morteValor),
+    String(r.consumoCabecas),
+    num(r.consumoValor),
+    String(r.furtoCabecas),
+    num(r.furtoValor),
+    num(resultadoLiquido(r)),
+  ];
+}
+
+// Resultado sobre o que saiu, por categoria: vendas pelo recebido contra o
+// valor de estoque; mortes, consumo e furto pelo valor de estoque.
+function blocoResultado(pdf: RelatorioPdf, e: ResumoEspecie) {
+  const comSaida = e.linhas.filter(
+    (l) => l.resultado && (l.resultado.vendaCabecas || l.resultado.morteCabecas || l.resultado.consumoCabecas || l.resultado.furtoCabecas),
+  );
+  pdf.secao("Resultado sobre o que saiu", 10);
+  if (comSaida.length === 0) {
+    pdf.texto("Nenhuma venda, morte, consumo ou furto no período.", { tamanho: 8 });
+    return;
+  }
+  const linhas: LinhaPdf[] = [];
+  for (const [grupo, itens] of porGrupo(comSaida)) {
+    if (grupo) linhas.push({ celulas: [grupo, ...celulasResultado(somarResultados(itens.map((l) => l.resultado)))], estilo: "grupo" });
+    for (const l of itens) linhas.push([grupo ? `   ${l.categoria}` : l.categoria, ...celulasResultado(l.resultado)]);
+  }
+  const total = somarResultados(comSaida.map((l) => l.resultado))!;
+  pdf.tabela({
+    cabecalho: [
+      "Categoria",
+      "Vendas",
+      "Estoque",
+      "Recebido",
+      "Res. Vendas",
+      "Mortes",
+      "Estoque",
+      "Consumo",
+      "Estoque",
+      "Furto",
+      "Estoque",
+      "Resultado",
+    ],
+    linhas,
+    rodape: [["Total", ...celulasResultado(total)]],
+    larguras: [2.6, 0.9, 1.4, 1.4, 1.4, 0.9, 1.3, 0.9, 1.3, 0.9, 1.3, 1.5],
+    direita: Array.from({ length: 11 }, (_, i) => i + 1),
+    tamanhoFonte: 7,
+    folgaLateral: 2,
+  });
+  const liquido = resultadoLiquido(total);
+  pdf.texto(`Resultado: ${reais(liquido)}`, { negrito: true, cor: liquido < 0 ? COR_VERMELHO : COR_VERDE });
+  pdf.texto(
+    "Resultado = recebido nas vendas - valor de estoque dos vendidos - valor de estoque das mortes, consumo e furtos.",
+    { tamanho: 7 },
+  );
+  if (total.vendaPrevistos > 0) {
+    pdf.texto(`* ${total.vendaPrevistos} vendido(s) pelo valor previsto (sem valor definitivo ainda).`, { tamanho: 7 });
+  }
+  if (total.vendaSemPreco > 0) {
+    pdf.texto(`${total.vendaSemPreco} vendido(s) sem preço lançado: ficam fora do estoque, do recebido e do resultado.`, {
+      tamanho: 7,
+    });
+  }
+  if (e.valores && e.valores.lucroTransferencias !== 0) {
+    pdf.texto(`Lucro sobre transferências (fora do resultado): ${reais(e.valores.lucroTransferencias)}`, { tamanho: 7 });
+  }
 }
 
 // ---------------------------------------------------------------------------
