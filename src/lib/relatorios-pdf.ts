@@ -5,6 +5,7 @@ import { moedaAtual, simboloMoeda } from "@/lib/moeda";
 import { RelatorioPdf, COR_VERDE, COR_VERMELHO, dataBr, hojeIso, reais, type LinhaPdf } from "@/lib/pdf";
 import type {
   LinhaMovimentacao,
+  LinhaVendaRelatorio,
   LotacaoArea,
   ResumoEspecie,
   TotalCategoriaLotacao,
@@ -329,6 +330,143 @@ export async function gerarPdfLotacao(
   }
 
   pdf.salvar(`Lotação por Área - ${localNome}.pdf`);
+}
+
+// ---------------------------------------------------------------------------
+// Relatório de Vendas (paisagem): todas as vendas do período, por data ou
+// agrupadas por categoria, com o resumo por categoria no fim.
+
+type SomaVendas = { cabecas: number; peso: number; cabecasComPeso: number; valor: number };
+
+function somarVendas(linhas: SomaVendas[]): SomaVendas {
+  return linhas.reduce(
+    (t, l) => ({
+      cabecas: t.cabecas + l.cabecas,
+      peso: t.peso + l.peso,
+      cabecasComPeso: t.cabecasComPeso + l.cabecasComPeso,
+      valor: t.valor + l.valor,
+    }),
+    { cabecas: 0, peso: 0, cabecasComPeso: 0, valor: 0 },
+  );
+}
+
+// Cabeças | peso médio | preço médio por kg | valor médio por cabeça | total.
+// O preço por kg só usa o peso de quem tem peso; sem peso nenhum, "-".
+function numerosVenda(s: SomaVendas) {
+  const pesoMedio = s.cabecasComPeso ? s.peso / s.cabecasComPeso : null;
+  const valorComPeso = s.cabecasComPeso === s.cabecas ? s.valor : null;
+  return [
+    String(s.cabecas),
+    pesoMedio != null ? kg(pesoMedio) : "-",
+    valorComPeso != null && s.peso > 0 ? reais(valorComPeso / s.peso) : "-",
+    reais(s.cabecas ? s.valor / s.cabecas : 0),
+    reais(s.valor),
+  ];
+}
+
+function ordemCategoria(a: LinhaVendaRelatorio, b: LinhaVendaRelatorio) {
+  return (
+    a.especie.localeCompare(b.especie) ||
+    a.ordemCategoria - b.ordemCategoria ||
+    a.categoria.localeCompare(b.categoria, "pt-BR")
+  );
+}
+
+export async function gerarPdfRelatorioVendas(
+  localNome: string,
+  de: string,
+  ate: string,
+  especies: (keyof typeof rotulosEspecie)[],
+  ordenarPor: "data" | "categoria",
+  linhas: LinhaVendaRelatorio[],
+) {
+  const pdf = await RelatorioPdf.criar("paisagem");
+  pdf.titulo(
+    `${localNome} - Relatório de Vendas de ${dataBr(de)} a ${dataBr(ate)}`,
+    `Espécies: ${especies.map((e) => rotulosEspecie[e]).join(", ")} - ordenado por ${ordenarPor}`,
+  );
+  if (linhas.length === 0) {
+    pdf.texto("Nenhuma venda no período.");
+    pdf.salvar(`Relatório de Vendas - ${localNome} - ${de} a ${ate}.pdf`);
+    return;
+  }
+
+  const variasEspecies = new Set(linhas.map((l) => l.especie)).size > 1;
+  const nomeCategoria = (l: LinhaVendaRelatorio) =>
+    variasEspecies ? `${l.categoria} (${rotulosEspecie[l.especie]})` : l.categoria;
+  const vendaDe = (l: LinhaVendaRelatorio) => [l.descricao, l.comprador].filter(Boolean).join(" - ") || "-";
+  const marca = (l: LinhaVendaRelatorio) => (l.previstos > 0 ? " *" : "");
+  const numeros = ["Cabeças", "Peso médio", `Preço (${simboloMoeda(moedaAtual())}/kg)`, "Valor médio", "Valor total"];
+  const total = somarVendas(linhas);
+  const corpo: LinhaPdf[] = [];
+
+  if (ordenarPor === "data") {
+    const ordenadas = [...linhas].sort((a, b) => a.data.localeCompare(b.data) || a.vendaId.localeCompare(b.vendaId) || ordemCategoria(a, b));
+    let anterior = "";
+    for (const l of ordenadas) {
+      // Data e venda só na primeira linha de cada venda.
+      const nova = l.vendaId !== anterior;
+      anterior = l.vendaId;
+      corpo.push([nova ? dataBr(l.data) : "", nova ? vendaDe(l) : "", nomeCategoria(l) + marca(l), ...numerosVenda(l)]);
+    }
+    pdf.tabela({
+      cabecalho: ["Data", "Venda / Comprador", "Categoria", ...numeros],
+      linhas: corpo,
+      rodape: [["Total", `${new Set(linhas.map((l) => l.vendaId)).size} venda(s)`, "", ...numerosVenda(total)]],
+      larguras: [0.8, 2.6, 1.9, 0.8, 1, 1, 1.1, 1.3],
+      direita: [3, 4, 5, 6, 7],
+    });
+  } else {
+    const porCategoria = new Map<string, LinhaVendaRelatorio[]>();
+    for (const l of [...linhas].sort(ordemCategoria)) {
+      const chave = nomeCategoria(l);
+      if (!porCategoria.has(chave)) porCategoria.set(chave, []);
+      porCategoria.get(chave)!.push(l);
+    }
+    for (const [categoria, lista] of porCategoria) {
+      corpo.push({ celulas: [categoria, "", ...numerosVenda(somarVendas(lista))], estilo: "grupo" });
+      for (const l of lista.sort((a, b) => a.data.localeCompare(b.data))) {
+        corpo.push([`   ${dataBr(l.data)}${marca(l)}`, vendaDe(l), ...numerosVenda(l)]);
+      }
+    }
+    pdf.tabela({
+      cabecalho: ["Categoria / Data", "Venda / Comprador", ...numeros],
+      linhas: corpo,
+      rodape: [["Total", "", ...numerosVenda(total)]],
+      larguras: [2, 3, 0.8, 1, 1, 1.1, 1.3],
+      direita: [2, 3, 4, 5, 6],
+    });
+  }
+
+  // Resumo por categoria (na ordem por data ele não aparece na tabela).
+  if (ordenarPor === "data") {
+    const porCategoria = new Map<string, LinhaVendaRelatorio[]>();
+    for (const l of [...linhas].sort(ordemCategoria)) {
+      const chave = nomeCategoria(l);
+      if (!porCategoria.has(chave)) porCategoria.set(chave, []);
+      porCategoria.get(chave)!.push(l);
+    }
+    pdf.espaco(14);
+    pdf.secao("Resumo por categoria", 11);
+    pdf.tabela({
+      cabecalho: ["Categoria", ...numeros],
+      linhas: [...porCategoria].map(([categoria, lista]) => [categoria, ...numerosVenda(somarVendas(lista))]),
+      rodape: [["Total", ...numerosVenda(total)]],
+      larguras: [3, 0.8, 1, 1, 1.1, 1.3],
+      direita: [1, 2, 3, 4, 5],
+    });
+  }
+
+  const previstos = linhas.reduce((t, l) => t + l.previstos, 0);
+  const semValor = linhas.reduce((t, l) => t + l.semValor, 0);
+  pdf.espaco(4);
+  if (previstos > 0) {
+    pdf.texto(`* ${previstos} cabeça(s) a rendimento ainda pelo valor previsto (sem valor definitivo).`, { tamanho: 7 });
+  }
+  if (semValor > 0) pdf.texto(`${semValor} cabeça(s) sem valor lançado (contam zero).`, { tamanho: 7 });
+  pdf.texto("Preço por kg só quando todos os animais da linha têm peso.", { tamanho: 7 });
+
+  pdf.salvar(`Relatório de Vendas - ${localNome} - ${de} a ${ate}.pdf`);
 }
 
 // ---------------------------------------------------------------------------

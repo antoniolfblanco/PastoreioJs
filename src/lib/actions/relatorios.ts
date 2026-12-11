@@ -403,3 +403,99 @@ export async function buscarLotacaoAreas(
 
   return { areas: resultado, totais };
 }
+
+// ---------------------------------------------------------------------------
+// Relatório de Vendas: uma linha por venda e categoria, no período.
+
+export type LinhaVendaRelatorio = {
+  vendaId: string;
+  data: string;
+  descricao: string | null;
+  comprador: string | null;
+  especie: Especie;
+  categoria: string;
+  ordemCategoria: number;
+  cabecas: number;
+  // Peso somado e as cabeças que têm peso (a média é só entre elas).
+  peso: number;
+  cabecasComPeso: number;
+  valor: number;
+  // Cabeças ainda sem valor definitivo (a rendimento): entram pelo previsto.
+  previstos: number;
+  semValor: number;
+};
+
+export async function buscarRelatorioVendas(
+  localId: string,
+  de: string,
+  ate: string,
+  especies: Especie[],
+): Promise<{ linhas: LinhaVendaRelatorio[] } | { error: string }> {
+  if (especies.length === 0) return { error: "Escolha ao menos uma espécie." };
+  if (!de || !ate || de > ate) return { error: "Período inválido." };
+  const supabase = await criarClienteServidor();
+
+  const { data: vendas, error: erroVendas } = await supabase
+    .from("vendas")
+    .select("id, data, descricao, comprador")
+    .eq("local_id", localId)
+    .gte("data", de)
+    .lte("data", ate);
+  if (erroVendas) return { error: "Não foi possível carregar as vendas: " + erroVendas.message };
+  const vendaPorId = new Map((vendas ?? []).map((v) => [v.id as string, v]));
+  const ids = [...vendaPorId.keys()];
+
+  const linhas = new Map<string, LinhaVendaRelatorio>();
+  // Em blocos de vendas (URL) e paginado (limite de 1000 linhas do PostgREST).
+  for (let i = 0; i < ids.length; i += 100) {
+    const bloco = ids.slice(i, i + 100);
+    for (let inicio = 0; ; inicio += 1000) {
+      const { data, error } = await supabase
+        .from("animais")
+        .select(
+          "id, venda_id, especie, peso_venda, valor_venda_previsto, valor_venda_definitivo, categorias!categoria_id(descricao, ordem)",
+        )
+        .in("venda_id", bloco)
+        .in("especie", especies)
+        .order("id")
+        .range(inicio, inicio + 999);
+      if (error) return { error: "Não foi possível carregar os animais vendidos: " + error.message };
+      for (const a of data ?? []) {
+        const venda = vendaPorId.get(a.venda_id as string)!;
+        const cat = (Array.isArray(a.categorias) ? a.categorias[0] : a.categorias) as
+          | { descricao: string; ordem: number | null }
+          | null;
+        const categoria = cat?.descricao ?? "Sem categoria";
+        const chave = `${a.venda_id}|${a.especie}|${categoria}`;
+        const l = linhas.get(chave) ?? {
+          vendaId: venda.id as string,
+          data: venda.data as string,
+          descricao: venda.descricao as string | null,
+          comprador: venda.comprador as string | null,
+          especie: a.especie as Especie,
+          categoria,
+          ordemCategoria: cat?.ordem ?? 9999,
+          cabecas: 0,
+          peso: 0,
+          cabecasComPeso: 0,
+          valor: 0,
+          previstos: 0,
+          semValor: 0,
+        };
+        l.cabecas++;
+        if (a.peso_venda != null) {
+          l.peso += numero(a.peso_venda);
+          l.cabecasComPeso++;
+        }
+        const valor = a.valor_venda_definitivo ?? a.valor_venda_previsto;
+        if (valor == null) l.semValor++;
+        else if (a.valor_venda_definitivo == null) l.previstos++;
+        l.valor += numero(valor);
+        linhas.set(chave, l);
+      }
+      if ((data ?? []).length < 1000) break;
+    }
+  }
+
+  return { linhas: [...linhas.values()] };
+}

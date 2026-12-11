@@ -9,8 +9,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { buscarLotacaoAreas, buscarResumoMovimentacoes, type Especie } from "@/lib/actions/relatorios";
-import { gerarPdfLotacao, gerarPdfMovimentacoes, rotulosEspecie } from "@/lib/relatorios-pdf";
+import { buscarLotacaoAreas, buscarRelatorioVendas, buscarResumoMovimentacoes, type Especie } from "@/lib/actions/relatorios";
+import { gerarPdfLotacao, gerarPdfMovimentacoes, gerarPdfRelatorioVendas, rotulosEspecie } from "@/lib/relatorios-pdf";
 import { hojeIso } from "@/lib/pdf";
 import { cn } from "@/lib/utils";
 import { BotaoGrupos } from "@/components/dialogo-grupos";
@@ -334,6 +334,74 @@ function Atalho({
   );
 }
 
+function RelatorioVendas({ localId, localNome, ciclos }: { localId: string; localNome: string; ciclos: CicloOpcao[] }) {
+  const ciclo = ciclos.find((c) => c.ativo) ?? ciclos[0];
+  const [de, setDe] = useState(ciclo?.data_inicio ?? `${hojeIso().slice(0, 4)}-01-01`);
+  const [ate, setAte] = useState(hojeIso());
+  const [especies, setEspecies] = useState<Set<Especie>>(new Set(["bovino"]));
+  const [ordenarPor, setOrdenarPor] = useState<"data" | "categoria">("data");
+  const [gerando, setGerando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  async function gerar() {
+    setGerando(true);
+    setErro(null);
+    try {
+      const r = await buscarRelatorioVendas(localId, de, ate, ordenadas(especies));
+      if ("error" in r) return setErro(r.error);
+      await gerarPdfRelatorioVendas(localNome, de, ate, ordenadas(especies), ordenarPor, r.linhas);
+    } catch (e) {
+      setErro(erroDe(e));
+    } finally {
+      setGerando(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Relatório de Vendas</CardTitle>
+        <CardDescription>
+          Todas as vendas do período, com cabeças, peso médio, preço por kg e valores por categoria.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <SeletorEspecies valor={especies} onChange={setEspecies} />
+        <div className="grid grid-cols-2 gap-2">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="vendas-de">De</Label>
+            <Input id="vendas-de" type="date" value={de} max={ate} onChange={(e) => setDe(e.target.value)} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="vendas-ate">Até</Label>
+            <Input id="vendas-ate" type="date" value={ate} min={de} onChange={(e) => setAte(e.target.value)} />
+          </div>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label>Ordenar por</Label>
+          <div className="grid grid-cols-2 gap-1">
+            {(["data", "categoria"] as const).map((o) => (
+              <button
+                key={o}
+                type="button"
+                onClick={() => setOrdenarPor(o)}
+                className={cn(buttonVariants({ variant: ordenarPor === o ? "secondary" : "outline", size: "sm" }))}
+              >
+                {o === "data" ? "Data" : "Categoria"}
+              </button>
+            ))}
+          </div>
+        </div>
+        {erro && <p className="text-sm text-destructive">{erro}</p>}
+        <Button disabled={gerando || especies.size === 0 || !de || !ate} onClick={gerar}>
+          <FileDown className="size-4" />
+          {gerando ? "Gerando..." : "Gerar PDF"}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function PainelRelatorios({
   localId,
   localNome,
@@ -365,6 +433,7 @@ export function PainelRelatorios({
           grupos={gruposArea}
           podeEditar={podeEditar}
         />
+        <RelatorioVendas localId={localId} localNome={localNome} ciclos={ciclos} />
         <div className="flex flex-col gap-3">
           <Atalho
             href={`${base}/diario`}
