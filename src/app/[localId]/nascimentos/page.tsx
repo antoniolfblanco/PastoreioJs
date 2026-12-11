@@ -320,7 +320,10 @@ export default async function NascimentosPage({
 
   return (
     <div className="flex flex-1 flex-col gap-6">
-      <HistoricoNascimentos nascidos={nascidos} areas={(areas as OpcaoArea[]) ?? []} ciclo={(ciclo as CicloAtivo) ?? null} />
+      <HistoricoNascimentos
+        localId={localId}
+        podeEditar={podeEditar}
+        nascidos={nascidos} areas={(areas as OpcaoArea[]) ?? []} ciclo={(ciclo as CicloAtivo) ?? null} />
       {podeEditar && (
         <NovoNascimento
           localId={localId}

@@ -24,8 +24,9 @@ export type LinhaMovimentacao = {
   transferenciaEntrada: number;
   transferenciaSaida: number;
   estoqueAtual: number;
-  // Só quando o relatório pede valores. Inicial: abertura do ciclo (null em
-  // ciclo encerrado, que não guarda valor por categoria). Atual: rebanho de hoje.
+  // Só quando o relatório pede valores. Inicial: abertura do ciclo (null se o
+  // ciclo não tem valor por categoria guardado). Atual: rebanho de hoje, ou o
+  // fechamento quando o ciclo já foi encerrado.
   inicial: ValorCategoria | null;
   atual: ValorCategoria | null;
 };
@@ -85,30 +86,24 @@ function somarValor(mapa: Map<string, ValorCategoria>, categoriaId: string, valo
   mapa.set(categoriaId, v);
 }
 
-// Valor de abertura do ciclo ativo por categoria: cada animal do estoque
-// inicial guarda a categoria em que abriu o ciclo e o valor (mesmo os que já
-// saíram ou trocaram de categoria depois).
-async function valoresIniciaisPorCategoria(
+// Valor por categoria guardado no ciclo (tabela ciclo_animal_valor): na
+// abertura e, se o ciclo já foi encerrado, no fechamento. Mapa nulo quando o
+// ciclo não tem nada guardado para aquele momento.
+async function valoresCategoriaCiclo(
   supabase: Cliente,
-  localId: string,
+  cicloId: string,
   especie: Especie,
-): Promise<{ valores: Map<string, ValorCategoria> } | { error: string }> {
-  const valores = new Map<string, ValorCategoria>();
-  const tamanho = 1000;
-  for (let inicio = 0; ; inicio += tamanho) {
-    const { data, error } = await supabase
-      .from("animais")
-      .select("id, categoria_estoque_inicial_id, valor")
-      .eq("local_id", localId)
-      .eq("especie", especie)
-      .not("categoria_estoque_inicial_id", "is", null)
-      .order("id")
-      .range(inicio, inicio + tamanho - 1);
-    if (error) return { error: "Não foi possível carregar os valores iniciais: " + error.message };
-    for (const a of data ?? []) somarValor(valores, a.categoria_estoque_inicial_id, a.valor);
-    if ((data ?? []).length < tamanho) break;
+): Promise<{ inicio: Map<string, ValorCategoria> | null; fim: Map<string, ValorCategoria> | null } | { error: string }> {
+  const { data, error } = await supabase.rpc("valores_categoria_ciclo", { p_ciclo_id: cicloId, p_especie: especie });
+  if (error) return { error: "Não foi possível carregar os valores do ciclo: " + error.message };
+  let inicio: Map<string, ValorCategoria> | null = null;
+  let fim: Map<string, ValorCategoria> | null = null;
+  for (const r of (data ?? []) as Record<string, unknown>[]) {
+    const v = { valor: numero(r.valor), cabecas: numero(r.cabecas), semValor: numero(r.sem_valor) };
+    if (r.momento === "inicio") (inicio ??= new Map()).set(r.categoria_id as string, v);
+    else (fim ??= new Map()).set(r.categoria_id as string, v);
   }
-  return { valores };
+  return { inicio, fim };
 }
 
 // Valor de estoque atual (valor_atual, ou valor) somado por categoria, do
@@ -144,7 +139,7 @@ export async function buscarResumoMovimentacoes(
   especies: Especie[],
   mostrarVazias: boolean,
   mostrarValores = false,
-): Promise<{ especies: ResumoEspecie[]; cicloNome: string } | { error: string }> {
+): Promise<{ especies: ResumoEspecie[]; cicloNome: string; cicloFim: string | null } | { error: string }> {
   if (especies.length === 0) return { error: "Escolha ao menos uma espécie." };
   const supabase = await criarClienteServidor();
 
@@ -169,14 +164,15 @@ export async function buscarResumoMovimentacoes(
     let atuais: Map<string, ValorCategoria> | null = null;
     let iniciais: Map<string, ValorCategoria> | null = null;
     if (mostrarValores) {
-      const [a, i] = await Promise.all([
-        valoresPorCategoria(supabase, localId, [especie], null),
-        ciclo.ativo ? valoresIniciaisPorCategoria(supabase, localId, especie) : null,
+      // Ciclo encerrado: o valor final é o do fechamento; ativo: o de hoje.
+      const [a, g] = await Promise.all([
+        ciclo.ativo ? valoresPorCategoria(supabase, localId, [especie], null) : null,
+        valoresCategoriaCiclo(supabase, cicloId, especie),
       ]);
-      if ("error" in a) return a;
-      if (i && "error" in i) return i;
-      atuais = a.valores;
-      iniciais = i?.valores ?? null;
+      if (a && "error" in a) return a;
+      if ("error" in g) return g;
+      atuais = a ? a.valores : (g.fim ?? new Map());
+      iniciais = g.inicio ?? new Map();
     }
     const [categorias, grupos, movimentos, valores] = await Promise.all([
       supabase
@@ -280,7 +276,13 @@ export async function buscarResumoMovimentacoes(
     });
   }
 
-  return { especies: resultado, cicloNome: ciclo.nome as string };
+  // cicloFim: data de fechamento quando o ciclo já foi encerrado (o valor
+  // final por categoria é o do fechamento, não o de hoje).
+  return {
+    especies: resultado,
+    cicloNome: ciclo.nome as string,
+    cicloFim: ciclo.ativo ? null : ((ciclo.data_fim as string | null) ?? ciclo.data_inicio),
+  };
 }
 
 export type LotacaoArea = {

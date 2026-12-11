@@ -1,13 +1,14 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
-import { Baby, ChevronDown, ChevronRight } from "lucide-react";
-import { buttonVariants } from "@/components/ui/button";
+import { Baby, ChevronDown, ChevronRight, Loader2, Trash2 } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from "@/components/ui/table";
 import { FiltroMultiSelecao } from "@/components/filtro-multi-selecao";
 import { TabelaResumo, contar } from "@/components/tabela-resumo";
 import { cn } from "@/lib/utils";
+import { apagarNascimentos } from "@/lib/actions/nascimentos";
 import type { CicloAtivo, Nascido, OpcaoArea } from "./page";
 
 const rotulosEspecie: Record<string, string> = { bovino: "Bovinos", ovino: "Ovinos", equino: "Equinos" };
@@ -65,15 +66,72 @@ function agrupar(nascidos: Nascido[]): Linha[] {
 
 type Periodo = "ciclo" | "12meses" | "todos";
 
+// Mesmo critério da ação: só se apaga quem está no rebanho ou morreu.
+function apagavel(a: Nascido) {
+  return a.situacao === "ativo" || a.situacao === "morto";
+}
+
+function BotaoApagar({
+  titulo,
+  desabilitado,
+  ocupado,
+  onClick,
+}: {
+  titulo: string;
+  desabilitado?: boolean;
+  ocupado: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="size-7 text-destructive"
+      title={titulo}
+      disabled={desabilitado || ocupado}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+    >
+      {ocupado ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+    </Button>
+  );
+}
+
 export function HistoricoNascimentos({
+  localId,
+  podeEditar,
   nascidos,
   areas,
   ciclo,
 }: {
+  localId: string;
+  podeEditar: boolean;
   nascidos: Nascido[];
   areas: OpcaoArea[];
   ciclo: CicloAtivo;
 }) {
+  const [apagando, setApagando] = useState<string | null>(null);
+
+  async function apagar(chave: string, animais: Nascido[], descricao: string) {
+    const alvo = animais.filter(apagavel);
+    if (alvo.length === 0) return;
+    const fora = animais.length - alvo.length;
+    const aviso =
+      `Apagar ${descricao}? O animal some do sistema (com a morte, se tiver) e o acasalamento de onde veio volta a ficar sem parto.` +
+      (fora ? ` ${fora} animal(is) do lote já saíram do rebanho e ficam.` : "");
+    if (!confirm(aviso)) return;
+    setApagando(chave);
+    try {
+      const r = await apagarNascimentos(localId, alvo.map((a) => a.id));
+      if (r.error) alert(r.error);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Não foi possível apagar.");
+    } finally {
+      setApagando(null);
+    }
+  }
   const [periodo, setPeriodo] = useState<Periodo>(ciclo ? "ciclo" : "12meses");
   const [especiesFiltro, setEspeciesFiltro] = useState<Set<string>>(new Set());
   const [areasFiltro, setAreasFiltro] = useState<Set<string>>(new Set());
@@ -206,6 +264,7 @@ export function HistoricoNascimentos({
                 <TableHead>Pai</TableHead>
                 <TableHead className="text-right">Peso ao nascer</TableHead>
                 <TableHead>Situação</TableHead>
+                {podeEditar && <TableHead className="w-10" />}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -236,6 +295,16 @@ export function HistoricoNascimentos({
                           {rotulosSituacao[a.situacao] ?? a.situacao}
                         </Badge>
                       </TableCell>
+                      {podeEditar && (
+                        <TableCell>
+                          <BotaoApagar
+                            titulo={apagavel(a) ? "Apagar nascimento" : "Já saiu do rebanho — desfaça a saída antes"}
+                            desabilitado={!apagavel(a)}
+                            ocupado={apagando === l.chave}
+                            onClick={() => apagar(l.chave, [a], `o nascimento de ${identificacaoNascido(a)}`)}
+                          />
+                        </TableCell>
+                      )}
                     </TableRow>
                   );
                 }
@@ -262,6 +331,18 @@ export function HistoricoNascimentos({
                       <TableCell className="text-sm text-muted-foreground">
                         {ativos} de {l.animais.length} ativos
                       </TableCell>
+                      {podeEditar && (
+                        <TableCell>
+                          <BotaoApagar
+                            titulo="Apagar o lote"
+                            desabilitado={!l.animais.some(apagavel)}
+                            ocupado={apagando === l.chave}
+                            onClick={() =>
+                              apagar(l.chave, l.animais, `o lote de ${l.animais.length} nascimentos de ${formatarData(a.data_nascimento)}`)
+                            }
+                          />
+                        </TableCell>
+                      )}
                     </TableRow>
                     {aberta &&
                       l.animais.map((x, i) => (
@@ -270,6 +351,16 @@ export function HistoricoNascimentos({
                           <TableCell className="pl-8">Animal {i + 1}</TableCell>
                           <TableCell colSpan={5} />
                           <TableCell>{rotulosSituacao[x.situacao] ?? x.situacao}</TableCell>
+                          {podeEditar && (
+                            <TableCell>
+                              <BotaoApagar
+                                titulo={apagavel(x) ? "Apagar este animal" : "Já saiu do rebanho — desfaça a saída antes"}
+                                desabilitado={!apagavel(x)}
+                                ocupado={apagando === x.id}
+                                onClick={() => apagar(x.id, [x], `o animal ${i + 1} deste lote`)}
+                              />
+                            </TableCell>
+                          )}
                         </TableRow>
                       ))}
                   </Fragment>

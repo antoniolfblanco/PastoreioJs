@@ -139,3 +139,64 @@ export async function registrarNascimentos(localId: string, itens: ItemNasciment
   revalidatePath(`/${localId}/animais`);
   return { total: linhas.length };
 }
+
+// Situações em que o nascimento ainda pode ser apagado: no rebanho ou morto
+// (a morte é apagada junto). Vendido, transferido etc. precisam ter a saída
+// desfeita antes.
+const SITUACOES_APAGAVEIS = ["ativo", "morto"];
+
+// Apaga animais registrados como nascimento (um só ou um lote inteiro). A
+// cobertura de onde vieram volta a ficar "sem parto". Checa tudo antes de
+// apagar o primeiro, pra não deixar um lote pela metade por um motivo
+// previsível.
+export async function apagarNascimentos(localId: string, ids: string[]): Promise<ResultadoNascimentos> {
+  if (ids.length === 0) return { error: "Nenhum animal escolhido." };
+  const supabase = await criarClienteServidor();
+
+  const blocos: string[][] = [];
+  for (let i = 0; i < ids.length; i += 100) blocos.push(ids.slice(i, i + 100));
+
+  const problemas = new Set<string>();
+  for (const bloco of blocos) {
+    const [animais, trocas, pesagens, filhos] = await Promise.all([
+      supabase.from("animais").select("id, local_id, origem_entrada, situacao").in("id", bloco),
+      supabase.from("trocas_categoria").select("animal_id").in("animal_id", bloco).limit(1),
+      supabase.from("pesagens_animais").select("animal_id").in("animal_id", bloco).limit(1),
+      supabase.from("animais").select("id").or(`mae_id.in.(${bloco}),pai_id.in.(${bloco}),receptora_id.in.(${bloco})`).limit(1),
+    ]);
+    const erro = animais.error ?? trocas.error ?? pesagens.error ?? filhos.error;
+    if (erro) return { error: "Não foi possível conferir os nascimentos: " + erro.message };
+    const encontrados = animais.data ?? [];
+    if (encontrados.length !== bloco.length) problemas.add("algum animal não foi encontrado (atualize a página)");
+    for (const a of encontrados) {
+      if (a.local_id !== localId || a.origem_entrada !== "nascimento") problemas.add("algum animal não é um nascimento deste local");
+      else if (!SITUACOES_APAGAVEIS.includes(a.situacao))
+        problemas.add("há animal que já saiu do rebanho por venda, transferência, consumo ou furto — desfaça a saída antes");
+    }
+    if ((trocas.data ?? []).length) problemas.add("há animal com troca de categoria — desfaça a troca antes");
+    if ((pesagens.data ?? []).length) problemas.add("há animal com pesagem lançada — apague a pesagem antes");
+    if ((filhos.data ?? []).length) problemas.add("há animal que já é mãe, pai ou receptora de outro");
+  }
+  if (problemas.size) return { error: "Não foi possível apagar: " + [...problemas].join("; ") + "." };
+
+  // De 10 em 10: lote grande não vira centenas de chamadas em fila.
+  let apagados = 0;
+  for (let i = 0; i < ids.length; i += 10) {
+    const resultados = await Promise.all(
+      ids.slice(i, i + 10).map((id) => supabase.rpc("apagar_animal", { p_animal_id: id })),
+    );
+    apagados += resultados.filter((r) => !r.error).length;
+    const error = resultados.find((r) => r.error)?.error;
+    if (error) {
+      revalidatePath(`/${localId}/nascimentos`);
+      revalidatePath(`/${localId}/animais`);
+      return {
+        error: `${apagados ? `${apagados} de ${ids.length} apagados. ` : ""}Não foi possível apagar: ${error.message}`,
+      };
+    }
+  }
+
+  revalidatePath(`/${localId}/nascimentos`);
+  revalidatePath(`/${localId}/animais`);
+  return { total: apagados };
+}

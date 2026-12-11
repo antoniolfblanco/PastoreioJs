@@ -101,11 +101,13 @@ export async function gerarPdfMovimentacoes(
   dataFim: string,
   especies: ResumoEspecie[],
   mostrarValores = false,
+  cicloFim: string | null = null,
 ) {
   const pdf = await RelatorioPdf.criar("paisagem");
   pdf.titulo(`${localNome} - Resumo de Movimentações em ${dataBr(dataFim)}. Ciclo ${cicloNome}`);
-  // O valor por categoria é o de hoje; numa data passada, avisa.
-  const valorDeHoje = dataFim < hojeIso();
+  // Ciclo ativo: o valor final por categoria é o de hoje (numa data passada,
+  // avisa). Ciclo encerrado: é o do fechamento.
+  const valorDeHoje = !cicloFim && dataFim < hojeIso();
   const rotulos = colunasMov.map((c) => c.rotulo);
   const cabecalho = mostrarValores
     ? [
@@ -114,8 +116,8 @@ export async function gerarPdfMovimentacoes(
         "Unit. Inicial",
         "Valor Inicial",
         ...rotulos.slice(1),
-        valorDeHoje ? "Unit. (hoje)" : "Unit. Atual",
-        valorDeHoje ? "Valor (hoje)" : "Valor Atual",
+        cicloFim ? "Unit. Final" : valorDeHoje ? "Unit. (hoje)" : "Unit. Atual",
+        cicloFim ? "Valor Final" : valorDeHoje ? "Valor (hoje)" : "Valor Atual",
       ]
     : ["Categoria", ...rotulos];
 
@@ -141,7 +143,7 @@ export async function gerarPdfMovimentacoes(
       direita: cabecalho.slice(1).map((_, i) => i + 1),
       ...(mostrarValores ? { tamanhoFonte: 7, folgaLateral: 2 } : {}),
     });
-    if (mostrarValores) avisosValores(pdf, e, valorDeHoje);
+    if (mostrarValores) avisosValores(pdf, e, valorDeHoje, cicloFim);
     if (mostrarValores && e.valores && temMovimentoValor(e.valores)) {
       pdf.espaco(6);
       blocoValores(pdf, e.valores);
@@ -152,20 +154,23 @@ export async function gerarPdfMovimentacoes(
   pdf.salvar(`Resumo de Movimentações - ${localNome} - ${dataFim}.pdf`);
 }
 
-function avisosValores(pdf: RelatorioPdf, e: ResumoEspecie, valorDeHoje: boolean) {
+function avisosValores(pdf: RelatorioPdf, e: ResumoEspecie, valorDeHoje: boolean, cicloFim: string | null) {
   if (valorDeHoje) {
     pdf.texto("Valor por categoria do rebanho de hoje (a data do relatório é anterior).", { tamanho: 7 });
+  }
+  if (cicloFim) {
+    pdf.texto(`Valor final por categoria: fechamento do ciclo em ${dataBr(cicloFim)}.`, { tamanho: 7 });
   }
   const semValor = (campo: "inicial" | "atual") => e.linhas.reduce((t, l) => t + (l[campo]?.semValor ?? 0), 0);
   const faltando = [
     semValor("inicial") > 0 ? `${semValor("inicial")} no estoque inicial` : null,
-    semValor("atual") > 0 ? `${semValor("atual")} no rebanho de hoje` : null,
+    semValor("atual") > 0 ? `${semValor("atual")} ${cicloFim ? "no fechamento" : "no rebanho de hoje"}` : null,
   ].filter(Boolean);
   if (faltando.length) {
     pdf.texto(`Animais sem valor lançado (fora da média e do valor total): ${faltando.join(" e ")}.`, { tamanho: 7 });
   }
   if (e.linhas.some((l) => l.inicial === null)) {
-    pdf.texto("Ciclo encerrado: o valor inicial por categoria não fica guardado.", { tamanho: 7 });
+    pdf.texto("Este ciclo não tem o valor inicial por categoria guardado.", { tamanho: 7 });
   } else if (e.valores) {
     const soma = e.linhas.reduce((t, l) => t + (l.inicial?.valor ?? 0), 0);
     if (Math.abs(soma - e.valores.valorInicial) >= 0.01) {

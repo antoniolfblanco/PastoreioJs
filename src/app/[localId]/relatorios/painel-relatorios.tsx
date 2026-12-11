@@ -93,7 +93,7 @@ function RelatorioMovimentacoes({
     try {
       const r = await buscarResumoMovimentacoes(localId, ciclo.id, data, ordenadas(especies), mostrarVazias, mostrarValores);
       if ("error" in r) return setErro(r.error);
-      await gerarPdfMovimentacoes(localNome, r.cicloNome, data, r.especies, mostrarValores);
+      await gerarPdfMovimentacoes(localNome, r.cicloNome, data, r.especies, mostrarValores, r.cicloFim);
     } catch (e) {
       setErro(erroDe(e));
     } finally {
